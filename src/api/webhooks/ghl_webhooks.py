@@ -26,6 +26,7 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
         webhook_data = await request.json()
         
         # Debug: Log the full webhook data structure
+        print(f"🔍 GHL WEBHOOK FULL PAYLOAD: {webhook_data}")
         logger.info(f"🔍 GHL WEBHOOK DEBUG: Full data received: {webhook_data}")
         
         # Validate webhook (optional - add signature verification)
