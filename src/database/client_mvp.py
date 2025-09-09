@@ -312,15 +312,20 @@ class MVPDatabaseClient:
     # MESSAGE OPERATIONS
     # =====================================================
     
-    async def create_message(self, message_data: MessageCreate) -> Message:
+    async def create_message(self, message_data: Union[MessageCreate, Dict[str, Any]]) -> Message:
         """Create a new message"""
         if not self.client:
             # Mock for testing
+            if isinstance(message_data, dict):
+                return Message(**message_data, id=UUID("00000000-0000-0000-0000-000000000002"))
             return Message(**message_data.dict(), id=UUID("00000000-0000-0000-0000-000000000002"))
             
         async with self.get_client() as client:
-            data_dict = message_data.dict()
-            data_dict["conversation_id"] = str(data_dict["conversation_id"])
+            if isinstance(message_data, dict):
+                data_dict = message_data
+            else:
+                data_dict = message_data.dict()
+            data_dict["conversation_id"] = str(data_dict["conversation_id"]) if data_dict["conversation_id"] else None
             
             result = client.table("messages").insert(data_dict).execute()
             if not result.data:

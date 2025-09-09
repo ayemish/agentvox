@@ -722,7 +722,7 @@ class GHLIntegration(CRMIntegration):
         """Respond to a webhook message using the same channel it came from"""
         try:
             # Extract contact and channel info from webhook
-            contact_id = webhook_data.get("contactId")
+            contact_id = webhook_data.get("contactId") or webhook_data.get("contact_id")
             if not contact_id:
                 raise Exception("No contact ID found in webhook data")
             
