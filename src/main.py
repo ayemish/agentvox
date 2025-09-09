@@ -841,8 +841,16 @@ async def process_ghl_message(state: Dict[str, Any]):
         # Process through agent pipeline
         result = await orchestrator.process(state)
         
+        # Debug: Log what the orchestrator returns
+        print(f"🔍 ORCHESTRATOR RESULT: {result}")
+        logger.info(f"🔍 ORCHESTRATOR RESULT: {result}")
+        
         # Get AI response
         ai_response = result.get("response", {}).get("content", "")
+        
+        # Debug: Log AI response extraction
+        print(f"🎯 EXTRACTED AI RESPONSE: '{ai_response}'")
+        logger.info(f"🎯 EXTRACTED AI RESPONSE: '{ai_response}'")
         
         if ai_response:
             # Send response through same channel
