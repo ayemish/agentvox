@@ -118,34 +118,18 @@ class FastVAPIFunctionHandler:
             logger.info(f"FAST: Creating GHL lead - {first_name} {last_name} ({phone}) - Call: {call_id}")
             logger.info(f"FAST: Lead creation v2.1 - detailed error handling enabled")
             
-            # Create contact in GHL using correct API format
+            # Create contact in GHL using minimal required format to avoid validation errors
             contact_data = {
                 "firstName": first_name,
-                "lastName": last_name,
+                "lastName": last_name, 
                 "name": f"{first_name} {last_name}",
                 "phone": phone,
                 "email": email or "",
                 "source": "voice_agent_vapi",
-                "tags": ["voice_call", "vapi", f"urgency_{urgency}"],
-                "customFields": [
-                    {
-                        "key": "issue_description",
-                        "field_value": issue
-                    },
-                    {
-                        "key": "service_address", 
-                        "field_value": address or "Not provided"
-                    },
-                    {
-                        "key": "urgency_level",
-                        "field_value": urgency
-                    },
-                    {
-                        "key": "call_id",
-                        "field_value": call_id
-                    }
-                ]
+                "tags": ["voice_call", "vapi"]
             }
+            
+            logger.info(f"GHL contact data: {contact_data}")
             
             result = await self._ghl_integration.create_contact(contact_data)
             

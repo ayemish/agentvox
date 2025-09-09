@@ -95,7 +95,9 @@ class GHLIntegration(CRMIntegration):
                 else:
                     error_text = await response.text()
                     logger.error(f"Failed to create GHL contact: {response.status} - {error_text}")
-                    raise Exception(f"GHL create contact failed: {response.status}")
+                    logger.error(f"Request data was: {ghl_data}")
+                    logger.error(f"Request URL was: {url}")
+                    raise Exception(f"GHL create contact failed: {response.status} - {error_text}")
                     
         except Exception as e:
             logger.error(f"Error creating GHL contact: {e}")
