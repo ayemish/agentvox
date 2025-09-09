@@ -167,7 +167,7 @@ class FastVAPIFunctionHandler:
             
         except Exception as e:
             logger.error(f"Fast lead creation failed: {e}")
-            return {"success": False, "error": "Unable to create lead"}
+            return {"success": False, "error": f"Create lead failed: {str(e)}"}
     
     async def handle_create_contact_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
         """Fast contact creation using GHL integration - VAPI function"""
