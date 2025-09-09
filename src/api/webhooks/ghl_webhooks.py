@@ -53,20 +53,43 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
             logger.info("No message content found")
             return {"status": "ignored", "reason": "No message content"}
         
-        # Detect channel from GHL webhook
-        from ...integrations.ghl_integration import GHLIntegration
-        from ...core.crm_config import get_crm_config
         
-        ghl_config = get_crm_config("ghl")
-        ghl_integration = GHLIntegration(ghl_config)
-        detected_channel = ghl_integration.detect_message_channel(webhook_data)
+        # Extract additional contact info from GHL payload
+        contact_name = webhook_data.get("full_name", "")
+        contact_phone = webhook_data.get("phone", "")
+        contact_email = webhook_data.get("email", "")
+        first_name = webhook_data.get("first_name", "")
+        last_name = webhook_data.get("last_name", "")
+        location_id = webhook_data.get("location", {}).get("id", "")
+        
+        # Map message type to channel
+        channel_map = {
+            "TYPE_EMAIL": "email",
+            "TYPE_SMS": "sms", 
+            "TYPE_FACEBOOK": "facebook",
+            "TYPE_INSTAGRAM": "instagram",
+            "TYPE_WHATSAPP": "whatsapp",
+            "TYPE_LIVE_CHAT": "webchat"
+        }
+        detected_channel = channel_map.get(message_type, "sms")
+        
+        logger.info(f"🎯 Detected channel: {detected_channel} from message_type: {message_type}")
         
         # Build state for AI processing
         state = {
             "customer_id": contact_id,
+            "phone_number": contact_phone,
             "current_message": message_body,
             "channel": detected_channel,
+            "customer_data": {
+                "first_name": first_name,
+                "last_name": last_name,
+                "full_name": contact_name,
+                "email": contact_email,
+                "phone": contact_phone
+            },
             "webhook_data": webhook_data,  # Preserve full webhook for response
+            "location_id": location_id,
             "channel_metadata": {
                 "conversation_id": webhook_data.get("conversationId"),
                 "message_id": webhook_data.get("messageId"),
@@ -75,8 +98,7 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
                 "alt_id": webhook_data.get("altId")  # For FB/IG threading
             },
             "urgency": "normal",  # Will be determined by agents
-            "conversation_context": {},
-            "customer_data": {"customer_id": contact_id}
+            "conversation_context": {}
         }
         
         # Process with AI agents asynchronously
