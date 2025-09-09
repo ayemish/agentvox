@@ -83,22 +83,29 @@ Respond with clear, actionable routing decisions."""
                 }
             }
             
-            # Set initial routing
+            # Set initial routing and execute the appropriate agent
+            target_agent = None
             if state.get("source") == "vapi_call_ended":
                 # Handle completed voice calls - route to CRM for post-call processing
-                updates["next_agent"] = "crm_integration"
+                target_agent = "crm_integration"
                 updates["task"] = "post_call_followup"
             elif analysis["intent"] == "emergency":
-                updates["next_agent"] = "emergency"
+                target_agent = "emergency"
                 updates["is_emergency"] = True
             elif analysis["intent"] == "appointment":
-                updates["next_agent"] = "appointment"
+                target_agent = "appointment"
             elif state["channel"] == "voice":
-                updates["next_agent"] = "voice_processing"
+                target_agent = "voice_processing"
             else:
-                updates["next_agent"] = "communication"
+                target_agent = "communication"
             
+            updates["next_agent"] = target_agent
             self._add_action(state, "request_analyzed", analysis)
+            
+            # Actually execute the target agent to generate response
+            agent_response = await self._execute_agent(target_agent, state, updates)
+            if agent_response:
+                updates.update(agent_response)
             
             # Record processing time
             processing_time = int((time.time() - start_time) * 1000)
@@ -111,7 +118,7 @@ Respond with clear, actionable routing decisions."""
                 success=True
             )
             
-            logger.info(f"Master orchestrator routed to {updates['next_agent']} for customer {state['customer_id']}")
+            logger.info(f"Master orchestrator executed {target_agent} for customer {state['customer_id']}")
             return self._update_state(state, updates)
             
         except Exception as e:
@@ -278,4 +285,92 @@ Respond with clear, actionable routing decisions."""
             return {
                 "error": str(e),
                 "analysis_timestamp": time.time()
+            }
+    
+    async def _execute_agent(self, agent_name: str, state: Dict[str, Any], updates: Dict[str, Any]) -> Dict[str, Any]:
+        """Execute the specified agent and return its response"""
+        try:
+            logger.info(f"Executing agent: {agent_name}")
+            
+            # Import and instantiate the appropriate agent
+            if agent_name == "communication":
+                from .communication_agent import CommunicationAgent
+                agent = CommunicationAgent("plumbing", "tennessee_standard")
+            elif agent_name == "crm_integration":
+                from .crm_integration_agent import CRMIntegrationAgent
+                agent = CRMIntegrationAgent("plumbing", "tennessee_standard")
+            elif agent_name == "emergency":
+                from .emergency_agent import EmergencyAgent
+                agent = EmergencyAgent("plumbing", "tennessee_standard")
+            elif agent_name == "appointment":
+                from .appointment_agent import AppointmentAgent
+                agent = AppointmentAgent("plumbing", "tennessee_standard")
+            elif agent_name == "voice_processing":
+                from .voice_processing_agent import VoiceProcessingAgent
+                agent = VoiceProcessingAgent("plumbing", "tennessee_standard")
+            else:
+                logger.warning(f"Unknown agent: {agent_name}, falling back to communication")
+                from .communication_agent import CommunicationAgent
+                agent = CommunicationAgent("plumbing", "tennessee_standard")
+            
+            # Merge updates into state for agent processing
+            agent_state = {**state, **updates}
+            
+            # Process with the agent
+            agent_result = await agent.process(agent_state)
+            
+            # Extract the response from the agent result
+            if agent_result and "response" in agent_result:
+                response = agent_result["response"]
+                
+                # Ensure response has the expected structure for the webhook processing
+                if isinstance(response, dict) and "message" in response:
+                    # Response already in correct format
+                    return {
+                        "response": {
+                            "content": response["message"],
+                            "agent": agent_name,
+                            "channel": response.get("channel", state.get("channel")),
+                            "strategy": response.get("strategy"),
+                            "delivery_status": response.get("delivery_status")
+                        }
+                    }
+                elif isinstance(response, str):
+                    # Simple string response
+                    return {
+                        "response": {
+                            "content": response,
+                            "agent": agent_name,
+                            "channel": state.get("channel")
+                        }
+                    }
+                else:
+                    # Response in unexpected format, extract message
+                    message = str(response) if response else "I understand your message and will help you with that."
+                    return {
+                        "response": {
+                            "content": message,
+                            "agent": agent_name,
+                            "channel": state.get("channel")
+                        }
+                    }
+            else:
+                logger.warning(f"Agent {agent_name} did not return expected response format")
+                return {
+                    "response": {
+                        "content": "I've received your message and will help you with that.",
+                        "agent": agent_name,
+                        "channel": state.get("channel")
+                    }
+                }
+                
+        except Exception as e:
+            logger.error(f"Failed to execute agent {agent_name}: {e}")
+            return {
+                "response": {
+                    "content": "I understand your message and will assist you shortly.",
+                    "agent": "fallback",
+                    "channel": state.get("channel"),
+                    "error": str(e)
+                }
             }
