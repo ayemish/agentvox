@@ -144,25 +144,17 @@ async def process_ghl_message(state: Dict[str, Any]):
         # Process through agent pipeline
         result = await orchestrator.process(state)
         
-        # Get AI response
+        # Get AI response (Communication Agent already sent the response during orchestrator.process)
         ai_response = result.get("response", {}).get("content", "")
+        delivery_results = result.get("delivery_results", {})
         
-        if ai_response:
-            # Send response through same channel
-            comm_agent = CommunicationAgent("plumbing", "tennessee_standard")
-            
-            response_result = await comm_agent.send_channel_aware_response(
-                state=state,
-                message=ai_response,
-                contact_id=state["customer_id"]
-            )
-            
-            logger.info(f"GHL response sent: {response_result.get('success', False)}")
-            
-            # Store conversation in Supabase (async)
-            await store_conversation_async(state, result, response_result)
-        else:
-            logger.warning(f"No AI response generated for customer {state['customer_id']}")
+        # Check if response was sent successfully by Communication Agent
+        response_success = bool(ai_response and delivery_results)
+        logger.info(f"GHL response handled by Communication Agent: {response_success}")
+        
+        # Store conversation in Supabase (async) 
+        response_result = {"success": response_success, "message_id": None}
+        await store_conversation_async(state, result, response_result)
         
     except Exception as e:
         logger.error(f"Background GHL message processing failed: {e}")
