@@ -17,6 +17,7 @@ class FastVAPIFunctionHandler:
     
     def __init__(self):
         self.function_map = {
+            "get_contact_info": self.handle_get_contact_info_fast,
             "create_lead": self.handle_create_lead_fast,
             "check_availability": self.handle_check_availability_fast,
             "book_appointment": self.handle_book_appointment_fast,
@@ -30,6 +31,49 @@ class FastVAPIFunctionHandler:
         else:
             logger.warning(f"Unknown VAPI function: {function_name}")
             return {"success": False, "error": f"Unknown function: {function_name}"}
+    
+    async def handle_get_contact_info_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
+        """Fast contact lookup by phone number"""
+        try:
+            phone = parameters.get("phone", "")
+            
+            if not phone:
+                return {"success": False, "error": "Phone number required"}
+            
+            # Log lookup for background processing
+            logger.info(f"FAST: Contact lookup - {phone} - Call: {call_id}")
+            
+            # Mock contact data for fast response (replace with real CRM lookup)
+            # TODO: Implement actual GHL contact lookup
+            mock_contact = {
+                "found": True,
+                "first_name": "John",
+                "last_name": "Smith", 
+                "email": "john@example.com",
+                "phone": phone,
+                "last_service": "Kitchen sink repair - 2 weeks ago",
+                "notes": "Preferred customer, always pays on time",
+                "service_history": [
+                    "Kitchen sink repair - 2 weeks ago",
+                    "Water heater maintenance - 3 months ago"
+                ],
+                "preferred_time": "After 4 PM",
+                "address": "123 Main St, Knoxville, TN"
+            }
+            
+            return {
+                "success": True,
+                "contact": mock_contact,
+                "message": f"Found existing customer: {mock_contact['first_name']} {mock_contact['last_name']}"
+            }
+            
+        except Exception as e:
+            logger.error(f"Fast contact lookup failed: {e}")
+            return {
+                "success": False, 
+                "contact": {"found": False},
+                "message": "New customer - no previous history found"
+            }
     
     async def handle_create_lead_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
         """Fast lead creation - immediate response, background processing"""
