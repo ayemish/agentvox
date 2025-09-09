@@ -103,17 +103,33 @@ async def vapi_function_call(request: Request):
             # Call the function handler
             result = await handler.handle_function_call(function_name, arguments, call_id)
             
-            # Format result for this tool call
-            tool_result = {
-                "toolCallId": tool_call.get("id"),
-                "result": result if result.get("success", False) else {"error": result.get("error", "Function failed")}
-            }
+            logger.info(f"Function {function_name} returned: {result}")
+            
+            # Format result for this tool call based on success
+            if result.get("success", False):
+                # Successful function call - return the actual data
+                response_data = {k: v for k, v in result.items() if k != "success"}
+                tool_result = {
+                    "toolCallId": tool_call.get("id"),
+                    "result": response_data
+                }
+            else:
+                # Failed function call - return error
+                tool_result = {
+                    "toolCallId": tool_call.get("id"), 
+                    "error": result.get("error", "Function failed")
+                }
             results.append(tool_result)
         
         # Return results in VAPI expected format
         if len(results) == 1:
-            # Single tool call - return the result directly
-            return results[0]["result"]
+            # Single tool call - return the result or error directly
+            single_result = results[0]
+            if "error" in single_result:
+                return {"error": single_result["error"]}
+            else:
+                # Return the actual function result
+                return single_result["result"]
         else:
             # Multiple tool calls - return array
             return {"results": results}
