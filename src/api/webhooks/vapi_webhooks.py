@@ -65,32 +65,62 @@ async def vapi_function_call(request: Request):
     """Handle VAPI function calls - real-time CRM operations during call"""
     try:
         webhook_data = await request.json()
-        function_call = webhook_data.get("functionCall", {})
-        function_name = function_call.get("name")
-        parameters = function_call.get("parameters", {})
+        
+        # VAPI sends tool-calls in message.toolCalls format
+        message = webhook_data.get("message", {})
+        tool_calls = message.get("toolCalls", [])
         call_id = webhook_data.get("call", {}).get("id")
         
-        logger.info(f"VAPI function call: {function_name} for call {call_id}")
+        logger.info(f"VAPI tool-calls webhook: {len(tool_calls)} calls for call {call_id}")
+        logger.info(f"Webhook data keys: {list(webhook_data.keys())}")
+        
+        if not tool_calls:
+            logger.error(f"No tool calls found in webhook data: {webhook_data}")
+            return {"error": "No tool calls found"}
         
         # Import fast function handlers for real-time voice calls
         from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
-        
         handler = FastVAPIFunctionHandler()
-        result = await handler.handle_function_call(function_name, parameters, call_id)
         
-        # VAPI expects specific response format for function calls
-        # The response should be returned as 'result' field with the actual data
-        if result.get("success", False):
-            # Remove success field from result and return the actual data
-            response_data = {k: v for k, v in result.items() if k != "success"}
-            return {"result": response_data}
+        # Handle multiple tool calls (VAPI can send multiple)
+        results = []
+        for tool_call in tool_calls:
+            function_data = tool_call.get("function", {})
+            function_name = function_data.get("name")
+            
+            # Parse arguments - could be string or dict
+            arguments = function_data.get("arguments", {})
+            if isinstance(arguments, str):
+                import json
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError:
+                    logger.error(f"Failed to parse arguments: {arguments}")
+                    arguments = {}
+            
+            logger.info(f"Processing function: {function_name} with args: {arguments}")
+            
+            # Call the function handler
+            result = await handler.handle_function_call(function_name, arguments, call_id)
+            
+            # Format result for this tool call
+            tool_result = {
+                "toolCallId": tool_call.get("id"),
+                "result": result if result.get("success", False) else {"error": result.get("error", "Function failed")}
+            }
+            results.append(tool_result)
+        
+        # Return results in VAPI expected format
+        if len(results) == 1:
+            # Single tool call - return the result directly
+            return results[0]["result"]
         else:
-            # For errors, return error message
-            return {"error": result.get("error", "Function failed")}
+            # Multiple tool calls - return array
+            return {"results": results}
         
     except Exception as e:
         logger.error(f"VAPI function call webhook failed: {e}")
-        return {"result": {"success": False, "error": str(e)}}
+        return {"error": f"Webhook processing failed: {str(e)}"}
 
 
 # Background task functions
