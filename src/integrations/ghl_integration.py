@@ -94,6 +94,19 @@ class GHLIntegration(CRMIntegration):
                     return self._map_fields_from_ghl(result)
                 else:
                     error_text = await response.text()
+                    
+                    # Handle duplicate contact error by returning existing contact ID
+                    if response.status == 400 and "duplicated contacts" in error_text:
+                        try:
+                            import json
+                            error_data = json.loads(error_text)
+                            existing_contact_id = error_data.get("meta", {}).get("contactId")
+                            if existing_contact_id:
+                                logger.info(f"Contact already exists, using existing ID: {existing_contact_id}")
+                                return {"id": existing_contact_id, "firstName": ghl_data.get("firstName"), "lastName": ghl_data.get("lastName")}
+                        except:
+                            pass
+                    
                     logger.error(f"Failed to create GHL contact: {response.status} - {error_text}")
                     logger.error(f"Request data was: {ghl_data}")
                     logger.error(f"Request URL was: {url}")
