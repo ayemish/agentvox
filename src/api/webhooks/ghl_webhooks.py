@@ -18,6 +18,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/webhooks/ghl", tags=["ghl"])
 
 
+@router.get("/test")
+async def test_ghl_endpoint():
+    """Test endpoint to verify logging is working"""
+    print("🔥 TEST ENDPOINT CALLED - PRINT WORKS!")
+    logger.info("🔥 TEST ENDPOINT CALLED - LOGGER WORKS!")
+    return {"status": "test successful", "message": "Check logs for output"}
+
+
 @router.post("/")
 async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks):
     """Handle incoming GHL webhooks for all channels"""
