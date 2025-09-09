@@ -72,10 +72,10 @@ async def vapi_function_call(request: Request):
         
         logger.info(f"VAPI function call: {function_name} for call {call_id}")
         
-        # Import function handlers
-        from ...services.vapi.function_handlers import VAPIFunctionHandler
+        # Import fast function handlers for real-time voice calls
+        from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
         
-        handler = VAPIFunctionHandler()
+        handler = FastVAPIFunctionHandler()
         result = await handler.handle_function_call(function_name, parameters, call_id)
         
         # VAPI expects specific response format
