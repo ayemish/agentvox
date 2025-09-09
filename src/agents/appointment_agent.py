@@ -21,9 +21,11 @@ logger = logging.getLogger(__name__)
 class AppointmentAgent(BaseAgent):
     """Agent specialized in appointment booking and management"""
     
-    def __init__(self):
+    def __init__(self, industry_name: str = "general", client_id: str = "default"):
         super().__init__("appointment_agent")
         self.settings = get_settings()
+        self.industry_name = industry_name
+        self.client_id = client_id
         self.business_hours = {
             "monday": {"start": "09:00", "end": "17:00"},
             "tuesday": {"start": "09:00", "end": "17:00"},

@@ -18,8 +18,10 @@ logger = logging.getLogger(__name__)
 class VoiceProcessingAgent(BaseAgent):
     """Agent responsible for processing voice inputs"""
     
-    def __init__(self):
+    def __init__(self, industry_name: str = "general", client_id: str = "default"):
         super().__init__("voice_processing")
+        self.industry_name = industry_name
+        self.client_id = client_id
         
     def get_system_prompt(self) -> str:
         return """You are a Voice Processing Agent specializing in voice communication analysis.

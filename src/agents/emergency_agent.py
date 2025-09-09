@@ -15,8 +15,10 @@ logger = logging.getLogger(__name__)
 class EmergencyAgent(BaseAgent):
     """Agent specialized in handling emergency and urgent situations"""
     
-    def __init__(self):
+    def __init__(self, industry_name: str = "general", client_id: str = "default"):
         super().__init__("emergency_agent")
+        self.industry_name = industry_name
+        self.client_id = client_id
         self.emergency_protocols = self._load_emergency_protocols()
     
     def get_system_prompt(self) -> str:
