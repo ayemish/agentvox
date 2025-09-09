@@ -84,7 +84,11 @@ Respond with clear, actionable routing decisions."""
             }
             
             # Set initial routing
-            if analysis["intent"] == "emergency":
+            if state.get("source") == "vapi_call_ended":
+                # Handle completed voice calls - route to CRM for post-call processing
+                updates["next_agent"] = "crm_integration"
+                updates["task"] = "post_call_followup"
+            elif analysis["intent"] == "emergency":
                 updates["next_agent"] = "emergency"
                 updates["is_emergency"] = True
             elif analysis["intent"] == "appointment":

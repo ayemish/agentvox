@@ -44,7 +44,7 @@ class FastVAPIFunctionHandler:
             logger.info(f"FAST: Contact lookup - {phone} - Call: {call_id}")
             
             # Mock contact data for fast response (replace with real CRM lookup)
-            # TODO: Implement actual GHL contact lookup
+            # TODO: Implement actual GHL contact lookup through CRMIntegrationAgent
             mock_contact = {
                 "found": True,
                 "first_name": "John",

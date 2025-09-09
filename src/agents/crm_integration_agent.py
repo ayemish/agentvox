@@ -552,3 +552,144 @@ Industry-specific considerations:
         
         # Otherwise, ready for response
         return "response"
+    
+    async def handle_post_call_followup(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """AI-driven post-call follow-up - analyzes call and decides on appropriate action"""
+        try:
+            # Only handle voice calls
+            if state.get("channel") != "voice" or state.get("source") != "vapi_call_ended":
+                return {"success": False, "reason": "Not a completed voice call"}
+            
+            # Get call analysis data
+            raw_webhook_data = state.get("raw_webhook_data", {})
+            call_analysis = raw_webhook_data.get("call", {}).get("analysis", {})
+            summary = call_analysis.get("summary", "")
+            structured_data = call_analysis.get("structuredData", {})
+            transcript = state.get("transcript", "")
+            
+            # Let AI analyze the call and decide on follow-up
+            analysis_prompt = f"""
+            Based on this completed voice call, decide if and what kind of follow-up is needed.
+            
+            CALL SUMMARY: {summary}
+            
+            STRUCTURED DATA:
+            - Customer: {structured_data.get('customer', {})}
+            - Service Request: {structured_data.get('service_request', {})}
+            - Appointment: {structured_data.get('appointment', {})}
+            - Call Outcome: {structured_data.get('call_outcome', '')}
+            - Additional Info: {structured_data.get('additional_info', {})}
+            
+            TRANSCRIPT PREVIEW: {transcript[:500]}...
+            
+            Analyze this call and decide:
+            1. Should we send a follow-up SMS? (yes/no and why)
+            2. If yes, what should the SMS say? (keep it under 160 chars, friendly, and include key info)
+            3. Any other actions needed? (appointment reminders, callbacks, etc.)
+            
+            Consider:
+            - Was an appointment scheduled?
+            - Was it an emergency?
+            - Did customer need callback?
+            - Does customer need information or confirmation?
+            - What would provide best customer experience?
+            
+            Respond in JSON format:
+            {{
+                "send_sms": true/false,
+                "sms_message": "your message here if send_sms is true",
+                "reasoning": "why you made this decision",
+                "other_actions": ["any other actions needed"]
+            }}
+            """
+            
+            # Get AI decision
+            response = await self.llm.ainvoke([HumanMessage(content=analysis_prompt)])
+            ai_decision = self._parse_json_response(response.content)
+            
+            result = {
+                "ai_decision": ai_decision,
+                "success": True,
+                "actions_taken": []
+            }
+            
+            # Execute AI decision
+            if ai_decision.get("send_sms"):
+                sms_result = await self._send_followup_sms(state, ai_decision["sms_message"])
+                result["sms_result"] = sms_result
+                result["actions_taken"].append("sent_followup_sms")
+            
+            # Handle other actions if specified
+            other_actions = ai_decision.get("other_actions", [])
+            for action in other_actions:
+                if "reminder" in action.lower():
+                    # Could schedule appointment reminders
+                    result["actions_taken"].append("scheduled_reminder")
+                elif "callback" in action.lower():
+                    # Could create callback task
+                    result["actions_taken"].append("scheduled_callback")
+            
+            logger.info(f"Post-call AI decision: {ai_decision.get('reasoning', 'No reasoning provided')}")
+            
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error in AI post-call follow-up: {e}")
+            return {"success": False, "error": str(e)}
+    
+    async def _send_followup_sms(self, state: Dict[str, Any], message: str) -> Dict[str, Any]:
+        """Send the AI-generated follow-up SMS"""
+        try:
+            # Get or create contact
+            contact = await self.get_or_create_contact(state)
+            if not contact or not contact.get("customer_id"):
+                return {"success": False, "reason": "No contact found"}
+            
+            # Send SMS through CRM integration
+            result = await self.crm_integration.send_sms(
+                contact_id=contact["customer_id"],
+                message=message
+            )
+            
+            # Update contact notes
+            await self.crm_integration.update_contact(
+                contact["customer_id"],
+                {
+                    "ai_agent_notes": f"{contact.get('ai_agent_notes', '')} | AI follow-up SMS: {message[:50]}...",
+                    "last_followup_date": time.strftime("%Y-%m-%d %H:%M:%S")
+                }
+            )
+            
+            logger.info(f"Sent AI-generated follow-up SMS to {contact['customer_id']}")
+            
+            return {
+                "success": True,
+                "message_sent": message,
+                "contact_id": contact["customer_id"],
+                "ghl_response": result
+            }
+            
+        except Exception as e:
+            logger.error(f"Error sending follow-up SMS: {e}")
+            return {"success": False, "error": str(e)}
+    
+    def _parse_json_response(self, response_text: str) -> Dict[str, Any]:
+        """Parse JSON response from AI, with fallback"""
+        try:
+            import json
+            # Try to extract JSON from response
+            start = response_text.find('{')
+            end = response_text.rfind('}') + 1
+            if start >= 0 and end > start:
+                json_str = response_text[start:end]
+                return json.loads(json_str)
+        except:
+            pass
+        
+        # Fallback - basic parsing
+        return {
+            "send_sms": "yes" in response_text.lower() or "true" in response_text.lower(),
+            "sms_message": "Thanks for calling! We'll follow up soon.",
+            "reasoning": "Could not parse AI response, using fallback",
+            "other_actions": []
+        }

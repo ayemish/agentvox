@@ -124,26 +124,31 @@ async def initialize_call_tracking(call_id: str, phone_number: str, webhook_data
 
 
 async def process_completed_call(call_id: str, transcript: str, summary: str, webhook_data: Dict[str, Any]):
-    """Process completed call - store transcript, update CRM, analytics"""
+    """Process completed call - route through AI agent team for processing"""
     try:
+        from ...agents.master_orchestrator import MasterOrchestrator
         from ...database.client_mvp import get_mvp_database
         
         db = await get_mvp_database()
         
-        # Store call transcript and summary
-        call_data = {
+        # Prepare state for AI agent processing
+        state = {
             "call_id": call_id,
             "transcript": transcript,
             "summary": summary,
             "duration": webhook_data.get("call", {}).get("duration", 0),
             "outcome": webhook_data.get("call", {}).get("outcome", "completed"),
-            "metadata": webhook_data
+            "raw_webhook_data": webhook_data,
+            "source": "vapi_call_ended",
+            "industry_key": "plumbing",  # Should be determined from call context
+            "channel": "voice"
         }
         
-        # Update conversation with final data
-        # You'll need to implement this in your database client
+        # Route through Master Orchestrator for AI agent processing
+        orchestrator = MasterOrchestrator()
+        result = await orchestrator.process(state)
         
-        logger.info(f"Processed completed call: {call_id}")
+        logger.info(f"Processed completed call through AI agents: {call_id}")
         
     except Exception as e:
         logger.error(f"Failed to process completed call {call_id}: {e}")
