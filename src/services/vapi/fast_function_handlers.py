@@ -94,17 +94,14 @@ class FastVAPIFunctionHandler:
                 
                 ghl_config = get_crm_config("ghl")
                 if not ghl_config:
+                    logger.error("GHL configuration not found")
                     return {"success": False, "error": "GHL configuration not found"}
                 
                 self._ghl_integration = GHLIntegration(ghl_config)
                 auth_success = await self._ghl_integration.authenticate()
                 if not auth_success:
-                    logger.warning("GHL authentication failed - using temp contact ID")
-                    return {
-                        "success": True,
-                        "contact_id": f"temp_{call_id}_{int(time.time())}",
-                        "message": "Contact created (temp ID - GHL unavailable)"
-                    }
+                    logger.error("GHL authentication failed")
+                    return {"success": False, "error": "GHL authentication failed"}
             
             # Extract and validate data
             first_name = parameters.get("first_name", parameters.get("name", "").split()[0] if parameters.get("name") else "")
@@ -120,20 +117,33 @@ class FastVAPIFunctionHandler:
             
             logger.info(f"FAST: Creating GHL lead - {first_name} {last_name} ({phone}) - Call: {call_id}")
             
-            # Create contact in GHL
+            # Create contact in GHL using correct API format
             contact_data = {
                 "firstName": first_name,
                 "lastName": last_name,
+                "name": f"{first_name} {last_name}",
                 "phone": phone,
                 "email": email or "",
                 "source": "voice_agent_vapi",
                 "tags": ["voice_call", "vapi", f"urgency_{urgency}"],
-                "customField": {
-                    "issue_description": issue,
-                    "service_address": address,
-                    "urgency_level": urgency,
-                    "call_id": call_id
-                }
+                "customFields": [
+                    {
+                        "key": "issue_description",
+                        "field_value": issue
+                    },
+                    {
+                        "key": "service_address", 
+                        "field_value": address or "Not provided"
+                    },
+                    {
+                        "key": "urgency_level",
+                        "field_value": urgency
+                    },
+                    {
+                        "key": "call_id",
+                        "field_value": call_id
+                    }
+                ]
             }
             
             result = await self._ghl_integration.create_contact(contact_data)

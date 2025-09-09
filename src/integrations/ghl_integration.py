@@ -280,16 +280,32 @@ class GHLIntegration(CRMIntegration):
         
         field_mapping = self.config.field_mapping
         
+        # Handle both formats - mapped fields and direct GHL format
         if "phone_number" in data:
             ghl_data[field_mapping.phone_number] = data["phone_number"]
+        elif "phone" in data:
+            ghl_data["phone"] = data["phone"]
+            
         if "email" in data:
             ghl_data[field_mapping.email] = data["email"]
+            
         if "first_name" in data:
             ghl_data[field_mapping.first_name] = data["first_name"]
+        elif "firstName" in data:
+            ghl_data["firstName"] = data["firstName"]
+            
         if "last_name" in data:
             ghl_data[field_mapping.last_name] = data["last_name"]
+        elif "lastName" in data:
+            ghl_data["lastName"] = data["lastName"]
         
-        # Map custom fields
+        # Pass through direct GHL format fields
+        ghl_format_fields = ["name", "source", "tags", "customFields", "companyName", "address1", "city", "state", "postalCode"]
+        for field in ghl_format_fields:
+            if field in data:
+                ghl_data[field] = data[field]
+        
+        # Map custom fields (legacy format)
         for our_field, ghl_field in field_mapping.custom_fields.items():
             if our_field in data:
                 ghl_data[ghl_field] = data[our_field]
