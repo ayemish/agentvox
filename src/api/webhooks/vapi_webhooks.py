@@ -78,7 +78,17 @@ async def vapi_function_call(request: Request):
         handler = VAPIFunctionHandler()
         result = await handler.handle_function_call(function_name, parameters, call_id)
         
-        return {"result": result}
+        # VAPI expects specific response format
+        if result.get("success", False):
+            return {
+                "result": result.get("message", "Function completed successfully"),
+                "success": True
+            }
+        else:
+            return {
+                "error": result.get("error", "Function failed"),
+                "success": False
+            }
         
     except Exception as e:
         logger.error(f"VAPI function call webhook failed: {e}")
