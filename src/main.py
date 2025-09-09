@@ -752,11 +752,20 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
         # Get raw webhook data
         webhook_data = await request.json()
         
-        # Validate webhook (optional - add signature verification)
-        event_type = webhook_data.get("type", "unknown")
-        contact_id = webhook_data.get("contactId")
+        # Debug: Log the full webhook data structure
+        print(f"🔍 MAIN.PY GHL WEBHOOK: {webhook_data}")
+        logger.info(f"🔍 MAIN.PY GHL WEBHOOK: {webhook_data}")
         
-        logger.info(f"Received GHL webhook: {event_type} from contact {contact_id}")
+        # Extract data from actual GHL webhook format
+        contact_id = webhook_data.get("contact_id")
+        message_data = webhook_data.get("message", {})
+        message_body = message_data.get("body", "")
+        message_type = webhook_data.get("customData", {}).get("messageType", "SMS")
+        
+        # Determine event type based on message presence
+        event_type = "InboundMessage" if message_body else "unknown"
+        
+        logger.info(f"📨 MAIN.PY: Received GHL webhook: {event_type} from contact {contact_id}")
         
         # Only process inbound message events
         if event_type not in ["InboundMessage", "ProviderInboundMessage"]:
@@ -767,9 +776,9 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
             logger.error("No contact ID in webhook")
             return {"status": "error", "message": "Missing contact ID"}
         
-        # Extract message content and channel info
-        message_body = webhook_data.get("body", "")
-        message_type = webhook_data.get("messageType", webhook_data.get("type", "SMS"))
+        if not message_body:
+            logger.info("No message content found")
+            return {"status": "ignored", "reason": "No message content"}
         
         # Detect channel from GHL webhook
         from .integrations.ghl_integration import GHLIntegration
