@@ -116,6 +116,7 @@ class FastVAPIFunctionHandler:
                 return {"success": False, "error": "Missing required fields (phone and first_name)"}
             
             logger.info(f"FAST: Creating GHL lead - {first_name} {last_name} ({phone}) - Call: {call_id}")
+            logger.info(f"FAST: Lead creation v2.1 - detailed error handling enabled")
             
             # Create contact in GHL using correct API format
             contact_data = {
