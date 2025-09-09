@@ -76,6 +76,7 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
         
         logger.info(f"VAPI tool-calls webhook: {len(tool_calls)} calls for call {call_id}")
         logger.info(f"Webhook data keys: {list(webhook_data.keys())}")
+        logger.info(f"VAPI webhook processing v2.0 - using results array format")
         
         # Check if this is an end-of-call-report - route to AI agents for processing
         message_type = message.get("type")
