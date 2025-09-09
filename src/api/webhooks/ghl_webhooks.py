@@ -15,10 +15,10 @@ from fastapi import APIRouter, Request, BackgroundTasks, HTTPException
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/webhooks/ghl", tags=["ghl"])
+router = APIRouter(tags=["ghl"])
 
 
-@router.get("/test")
+@router.get("/webhooks/ghl/test")
 async def test_ghl_endpoint():
     """Test endpoint to verify logging is working"""
     print("🔥 TEST ENDPOINT CALLED - PRINT WORKS!")
@@ -26,7 +26,7 @@ async def test_ghl_endpoint():
     return {"status": "test successful", "message": "Check logs for output"}
 
 
-@router.post("/")
+@router.post("/webhooks/ghl")
 async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks):
     """Handle incoming GHL webhooks for all channels"""
     try:
