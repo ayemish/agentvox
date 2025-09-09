@@ -8,6 +8,42 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, validator
 
+# =====================================================
+# AGENT PERFORMANCE MODELS
+# =====================================================
+
+class AgentMetricBase(BaseModel):
+    agent_type: str = Field(..., max_length=50, description="Type of agent")
+    metric_name: str = Field(..., max_length=100, description="Metric name")
+    metric_value: float = Field(..., description="Metric value")
+    metadata: Dict[str, Any] = Field(default_factory=dict, description="Additional metadata")
+
+class AgentMetric(AgentMetricBase):
+    id: UUID = Field(default_factory=uuid4)
+    created_at: datetime = Field(default_factory=datetime.now)
+
+    class Config:
+        orm_mode = True
+
+class AgentInteractionBase(BaseModel):
+    customer_id: str = Field(..., max_length=255, description="Customer ID (UUID or string)")
+    agent_type: str = Field(..., max_length=50, description="Type of agent")
+    request_data: Dict[str, Any] = Field(default_factory=dict, description="Request data")
+    response_data: Dict[str, Any] = Field(default_factory=dict, description="Response data")
+    processing_time_ms: Optional[int] = Field(None, description="Processing time in milliseconds")
+    success: bool = Field(True, description="Whether the interaction was successful")
+    error_message: Optional[str] = Field(None, description="Error message if failed")
+
+class AgentInteraction(AgentInteractionBase):
+    id: UUID = Field(default_factory=uuid4)
+    created_at: datetime = Field(default_factory=datetime.now)
+
+    class Config:
+        orm_mode = True
+
+class AgentInteractionCreate(AgentInteractionBase):
+    pass
+
 
 # =====================================================
 # INDUSTRY CONFIGURATION MODELS

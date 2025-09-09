@@ -422,6 +422,42 @@ CREATE TRIGGER update_industry_configs_updated_at BEFORE UPDATE ON industry_conf
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 -- =====================================================
+-- AGENT PERFORMANCE TRACKING
+-- =====================================================
+
+-- Agent metrics for performance monitoring
+CREATE TABLE IF NOT EXISTS agent_metrics (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    agent_type VARCHAR(50) NOT NULL,
+    metric_name VARCHAR(100) NOT NULL,
+    metric_value DECIMAL(10,4) NOT NULL,
+    metadata JSONB DEFAULT '{}',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_agent_metrics_agent ON agent_metrics(agent_type);
+CREATE INDEX idx_agent_metrics_name ON agent_metrics(metric_name);
+CREATE INDEX idx_agent_metrics_created ON agent_metrics(created_at DESC);
+
+-- Agent interaction logs
+CREATE TABLE IF NOT EXISTS agent_interactions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    customer_id VARCHAR(255) NOT NULL, -- Allow both UUID and string IDs from CRMs
+    agent_type VARCHAR(50) NOT NULL,
+    request_data JSONB DEFAULT '{}',
+    response_data JSONB DEFAULT '{}',
+    processing_time_ms INTEGER,
+    success BOOLEAN DEFAULT true,
+    error_message TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_agent_interactions_customer ON agent_interactions(customer_id);
+CREATE INDEX idx_agent_interactions_agent ON agent_interactions(agent_type);
+CREATE INDEX idx_agent_interactions_success ON agent_interactions(success);
+CREATE INDEX idx_agent_interactions_created ON agent_interactions(created_at DESC);
+
+-- =====================================================
 -- ROW LEVEL SECURITY
 -- =====================================================
 
@@ -433,6 +469,8 @@ ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE appointments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE conversation_summaries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE crm_sync_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_metrics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_interactions ENABLE ROW LEVEL SECURITY;
 
 -- Service role has full access (for your backend)
 CREATE POLICY "Service role full access" ON industry_configs FOR ALL USING (auth.role() = 'service_role');
@@ -442,6 +480,8 @@ CREATE POLICY "Service role full access" ON messages FOR ALL USING (auth.role() 
 CREATE POLICY "Service role full access" ON appointments FOR ALL USING (auth.role() = 'service_role');
 CREATE POLICY "Service role full access" ON conversation_summaries FOR ALL USING (auth.role() = 'service_role');
 CREATE POLICY "Service role full access" ON crm_sync_log FOR ALL USING (auth.role() = 'service_role');
+CREATE POLICY "Service role full access" ON agent_metrics FOR ALL USING (auth.role() = 'service_role');
+CREATE POLICY "Service role full access" ON agent_interactions FOR ALL USING (auth.role() = 'service_role');
 
 -- =====================================================
 -- SAMPLE USAGE EXAMPLES

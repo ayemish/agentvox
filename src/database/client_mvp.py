@@ -27,6 +27,8 @@ from .models_mvp import (
     ConversationSummary, ConversationSummaryCreate,
     # CRM sync models
     CRMSyncLog, CRMSyncLogCreate,
+    # Agent models
+    AgentMetric, AgentMetricBase, AgentInteraction, AgentInteractionCreate,
 )
 
 logger = logging.getLogger(__name__)
@@ -516,6 +518,48 @@ class MVPDatabaseClient:
                 .execute()
             )
             return [CRMSyncLog(**row) for row in result.data]
+
+    # =====================================================
+    # AGENT PERFORMANCE OPERATIONS
+    # =====================================================
+    
+    async def record_agent_metric(self, metric_data: Union[AgentMetricBase, Dict[str, Any]]) -> AgentMetric:
+        """Record agent performance metric"""
+        if not self.client:
+            # Mock for testing
+            if isinstance(metric_data, dict):
+                return AgentMetric(**metric_data, id=UUID("00000000-0000-0000-0000-000000000006"))
+            return AgentMetric(**metric_data.dict(), id=UUID("00000000-0000-0000-0000-000000000006"))
+            
+        async with self.get_client() as client:
+            if isinstance(metric_data, dict):
+                data_dict = metric_data
+            else:
+                data_dict = metric_data.dict()
+            
+            result = client.table("agent_metrics").insert(data_dict).execute()
+            if not result.data:
+                raise DatabaseError("Failed to record agent metric")
+            return AgentMetric(**result.data[0])
+    
+    async def record_agent_interaction(self, interaction_data: Union[AgentInteractionCreate, Dict[str, Any]]) -> AgentInteraction:
+        """Record agent interaction"""
+        if not self.client:
+            # Mock for testing
+            if isinstance(interaction_data, dict):
+                return AgentInteraction(**interaction_data, id=UUID("00000000-0000-0000-0000-000000000007"))
+            return AgentInteraction(**interaction_data.dict(), id=UUID("00000000-0000-0000-0000-000000000007"))
+            
+        async with self.get_client() as client:
+            if isinstance(interaction_data, dict):
+                data_dict = interaction_data
+            else:
+                data_dict = interaction_data.dict()
+            
+            result = client.table("agent_interactions").insert(data_dict).execute()
+            if not result.data:
+                raise DatabaseError("Failed to record agent interaction")
+            return AgentInteraction(**result.data[0])
 
     # =====================================================
     # HELPER FUNCTIONS

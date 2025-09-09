@@ -12,8 +12,8 @@ from langchain_openai import ChatOpenAI
 
 from ..core.config import get_settings
 from ..core.langsmith_config import LangSmithTracer, log_agent_interaction, trace_agent_method
-from ..database.client import get_database
-from ..database.models import AgentInteractionCreate, AgentMetricBase
+from ..database.client_mvp import get_mvp_database
+from ..database.models_mvp import AgentInteractionCreate, AgentMetricBase
 
 logger = logging.getLogger(__name__)
 
@@ -54,18 +54,17 @@ class BaseAgent(ABC):
         """Record agent interaction in database and LangSmith"""
         try:
             # Record in database
-            db = await get_database()
+            db = await get_mvp_database()
             interaction = AgentInteractionCreate(
                 customer_id=state["customer_id"],
                 agent_type=self.agent_type,
-                interaction_type="process",
                 request_data=request_data,
                 response_data=response_data,
                 processing_time_ms=processing_time_ms,
                 success=success,
                 error_message=error_message
             )
-            await db.create_interaction(interaction)
+            await db.record_agent_interaction(interaction)
             
             # Also log to LangSmith for tracing
             log_agent_interaction(
@@ -92,7 +91,7 @@ class BaseAgent(ABC):
     ) -> None:
         """Record performance metric"""
         try:
-            db = await get_database()
+            db = await get_mvp_database()
             metric = AgentMetricBase(
                 agent_type=self.agent_type,
                 metric_name=metric_name,
