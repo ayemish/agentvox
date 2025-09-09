@@ -25,11 +25,14 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
         # Get raw webhook data
         webhook_data = await request.json()
         
+        # Debug: Log the full webhook data structure
+        logger.info(f"🔍 GHL WEBHOOK DEBUG: Full data received: {webhook_data}")
+        
         # Validate webhook (optional - add signature verification)
         event_type = webhook_data.get("type", "unknown")
         contact_id = webhook_data.get("contactId")
         
-        logger.info(f"Received GHL webhook: {event_type} from contact {contact_id}")
+        logger.info(f"📨 Received GHL webhook: {event_type} from contact {contact_id}")
         
         # Only process inbound message events
         if event_type not in ["InboundMessage", "ProviderInboundMessage"]:
