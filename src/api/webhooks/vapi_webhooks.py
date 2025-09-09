@@ -49,6 +49,9 @@ async def vapi_call_ended(request: Request, background_tasks: BackgroundTasks):
         summary = call_data.get("summary", "")
         
         logger.info(f"VAPI call ended: {call_id}")
+        logger.info(f"Transcript length: {len(transcript)} characters")
+        logger.info(f"Summary length: {len(summary)} characters") 
+        logger.info(f"Transcript preview: {transcript[:200]}...")
         
         # Process call completion in background
         background_tasks.add_task(process_completed_call, call_id, transcript, summary, webhook_data)
@@ -61,7 +64,7 @@ async def vapi_call_ended(request: Request, background_tasks: BackgroundTasks):
 
 
 @router.post("/function-call")
-async def vapi_function_call(request: Request):
+async def vapi_function_call(request: Request, background_tasks: BackgroundTasks):
     """Handle VAPI function calls - real-time CRM operations during call"""
     try:
         webhook_data = await request.json()
@@ -69,13 +72,20 @@ async def vapi_function_call(request: Request):
         # VAPI sends tool-calls in message.toolCalls format
         message = webhook_data.get("message", {})
         tool_calls = message.get("toolCalls", [])
-        call_id = webhook_data.get("call", {}).get("id")
+        call_id = webhook_data.get("call", {}).get("id", webhook_data.get("call_id", "unknown"))
         
         logger.info(f"VAPI tool-calls webhook: {len(tool_calls)} calls for call {call_id}")
         logger.info(f"Webhook data keys: {list(webhook_data.keys())}")
         
-        # Check if this is a status update (not a function call)
+        # Check if this is an end-of-call-report - route to AI agents for processing
         message_type = message.get("type")
+        if message_type == "end-of-call-report":
+            logger.info(f"Received end-of-call-report for call {call_id} - routing to AI agents")
+            # Extract call data for AI processing
+            background_tasks.add_task(process_end_of_call_report, call_id, webhook_data)
+            return {"status": "received", "message": "end-of-call-report processed"}
+        
+        # Check if this is other status updates (not function calls)
         if message_type in ["status-update", "speech-update", "transcript"]:
             logger.info(f"Received {message_type} message for call {call_id} - ignoring")
             return {"status": "received", "message": f"{message_type} processed"}
@@ -128,17 +138,8 @@ async def vapi_function_call(request: Request):
             results.append(tool_result)
         
         # Return results in VAPI expected format
-        if len(results) == 1:
-            # Single tool call - return the result or error directly
-            single_result = results[0]
-            if "error" in single_result:
-                return {"error": single_result["error"]}
-            else:
-                # Return the actual function result
-                return single_result["result"]
-        else:
-            # Multiple tool calls - return array
-            return {"results": results}
+        # Always return in the results array format as per VAPI documentation
+        return {"results": results}
         
     except Exception as e:
         logger.error(f"VAPI function call webhook failed: {e}")
@@ -202,3 +203,55 @@ async def process_completed_call(call_id: str, transcript: str, summary: str, we
         
     except Exception as e:
         logger.error(f"Failed to process completed call {call_id}: {e}")
+
+
+async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any]):
+    """Process end-of-call-report from VAPI - route to AI agents for post-call follow-up"""
+    try:
+        logger.info(f"Processing end-of-call-report for call {call_id}")
+        
+        # Extract key data from the end-of-call-report 
+        # For end-of-call-report, data is at the root level, not in message
+        transcript = webhook_data.get("transcript", "")
+        summary = webhook_data.get("summary", "")
+        analysis = webhook_data.get("analysis", {})
+        structured_data = analysis.get("structuredData", {})
+        
+        # Extract customer information
+        customer_info = structured_data.get("customer", {})
+        phone_number = customer_info.get("phone", "").replace(" ", "")  # Remove spaces from phone
+        
+        logger.info(f"End-of-call report - Call ID: {call_id}, Phone: {phone_number}")
+        logger.info(f"Transcript length: {len(transcript)} chars, Summary: {summary[:100]}...")
+        
+        # Route to CRM Integration Agent for post-call processing
+        from ...agents.crm_integration_agent import CRMIntegrationAgent
+        
+        # Create CRM integration agent for Tennessee Standard
+        crm_agent = CRMIntegrationAgent("plumbing", "tennessee_standard")
+        
+        # Prepare state for post-call processing
+        state = {
+            "call_id": call_id,
+            "transcript": transcript,
+            "summary": summary,
+            "phone_number": phone_number,
+            "customer_data": customer_info,
+            "structured_data": structured_data,
+            "raw_webhook_data": webhook_data,
+            "source": "vapi_call_ended",
+            "channel": "voice",
+            "industry_key": "plumbing",
+            "client_id": "tennessee_standard"
+        }
+        
+        # Process post-call follow-up through CRM agent
+        result = await crm_agent.handle_post_call_followup(state)
+        
+        if result.get("success"):
+            logger.info(f"Post-call follow-up completed for {call_id}: {result.get('actions_taken', [])}")
+        else:
+            logger.error(f"Post-call follow-up failed for {call_id}: {result.get('error')}")
+        
+    except Exception as e:
+        logger.error(f"Failed to process end-of-call-report for {call_id}: {e}")

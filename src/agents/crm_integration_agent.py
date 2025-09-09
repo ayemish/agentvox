@@ -567,9 +567,11 @@ Industry-specific considerations:
             structured_data = call_analysis.get("structuredData", {})
             transcript = state.get("transcript", "")
             
-            # Let AI analyze the call and decide on follow-up
+            logger.info(f"Processing post-call for {state.get('call_id')} - Transcript: {len(transcript)} chars")
+            
+            # Let AI analyze the call and decide on follow-up message (ALWAYS send SMS)
             analysis_prompt = f"""
-            Based on this completed voice call, decide if and what kind of follow-up is needed.
+            Based on this completed voice call, craft an appropriate follow-up SMS message.
             
             CALL SUMMARY: {summary}
             
@@ -580,23 +582,25 @@ Industry-specific considerations:
             - Call Outcome: {structured_data.get('call_outcome', '')}
             - Additional Info: {structured_data.get('additional_info', {})}
             
-            TRANSCRIPT PREVIEW: {transcript[:500]}...
+            FULL TRANSCRIPT: {transcript}
             
-            Analyze this call and decide:
-            1. Should we send a follow-up SMS? (yes/no and why)
-            2. If yes, what should the SMS say? (keep it under 160 chars, friendly, and include key info)
-            3. Any other actions needed? (appointment reminders, callbacks, etc.)
+            Craft a personalized follow-up SMS message that:
+            1. Thanks them for calling TN Standard
+            2. References what was discussed (appointment scheduled, service discussed, etc.)
+            3. Provides next steps or reassurance
+            4. Keeps it under 160 characters and professional yet friendly
             
             Consider:
-            - Was an appointment scheduled?
-            - Was it an emergency?
-            - Did customer need callback?
-            - Does customer need information or confirmation?
-            - What would provide best customer experience?
+            - Was an appointment scheduled? (confirm it)
+            - Was it an emergency? (reassure quick response)
+            - Did customer ask for information? (provide or reference)
+            - What would provide the best customer experience?
+            
+            IMPORTANT: We ALWAYS send a follow-up SMS after every call to maintain excellent customer service.
             
             Respond in JSON format:
             {{
-                "send_sms": true/false,
+                "send_sms": true,
                 "sms_message": "your message here if send_sms is true",
                 "reasoning": "why you made this decision",
                 "other_actions": ["any other actions needed"]
@@ -619,6 +623,11 @@ Industry-specific considerations:
                 result["sms_result"] = sms_result
                 result["actions_taken"].append("sent_followup_sms")
             
+            # Add call transcript and AI summary to GHL notes
+            transcript_result = await self._add_call_notes_to_ghl(state, ai_decision.get("reasoning", ""))
+            result["transcript_stored"] = transcript_result
+            result["actions_taken"].append("stored_call_transcript")
+            
             # Handle other actions if specified
             other_actions = ai_decision.get("other_actions", [])
             for action in other_actions:
@@ -630,6 +639,7 @@ Industry-specific considerations:
                     result["actions_taken"].append("scheduled_callback")
             
             logger.info(f"Post-call AI decision: {ai_decision.get('reasoning', 'No reasoning provided')}")
+            logger.info(f"Post-call actions completed: {result.get('actions_taken', [])}")
             
             return result
             
@@ -641,7 +651,7 @@ Industry-specific considerations:
         """Send the AI-generated follow-up SMS"""
         try:
             # Get or create contact
-            contact = await self.get_or_create_contact(state)
+            contact = await self._get_or_create_contact(state)
             if not contact or not contact.get("customer_id"):
                 return {"success": False, "reason": "No contact found"}
             
@@ -671,6 +681,71 @@ Industry-specific considerations:
             
         except Exception as e:
             logger.error(f"Error sending follow-up SMS: {e}")
+            return {"success": False, "error": str(e)}
+    
+    async def _add_call_notes_to_ghl(self, state: Dict[str, Any], ai_reasoning: str) -> Dict[str, Any]:
+        """Add call transcript and AI summary to GHL contact notes"""
+        try:
+            # Get or create contact
+            contact = await self._get_or_create_contact(state)
+            if not contact or not contact.get("customer_id"):
+                return {"success": False, "reason": "No contact found"}
+            
+            # Get call data
+            transcript = state.get("transcript", "")
+            summary = state.get("summary", "")
+            call_id = state.get("call_id", "")
+            call_date = time.strftime("%Y-%m-%d %H:%M:%S")
+            
+            # Create comprehensive call notes
+            call_notes = f"""
+=== CALL RECORD - {call_date} ===
+Call ID: {call_id}
+
+AI ANALYSIS:
+{ai_reasoning}
+
+VAPI SUMMARY:
+{summary}
+
+FULL TRANSCRIPT:
+{transcript}
+
+=== END CALL RECORD ===
+
+"""
+            
+            # Get existing notes to append to
+            existing_contact = await self.crm_integration.get_contact(contact["customer_id"])
+            existing_notes = existing_contact.get("notes", "") if existing_contact else ""
+            
+            # Combine notes (new call at top)
+            updated_notes = call_notes + existing_notes
+            
+            # Update contact with call transcript and notes
+            result = await self.crm_integration.update_contact(
+                contact["customer_id"],
+                {
+                    "notes": updated_notes,
+                    "last_call_date": call_date,
+                    "last_call_summary": summary[:200],  # First 200 chars for quick reference
+                    "total_calls": existing_contact.get("total_calls", 0) + 1 if existing_contact else 1
+                }
+            )
+            
+            logger.info(f"Added call transcript to GHL notes for contact {contact['customer_id']}")
+            logger.info(f"Transcript length: {len(transcript)} chars, Summary length: {len(summary)} chars")
+            
+            return {
+                "success": True,
+                "contact_id": contact["customer_id"],
+                "transcript_length": len(transcript),
+                "summary_length": len(summary),
+                "ghl_response": result
+            }
+            
+        except Exception as e:
+            logger.error(f"Error adding call notes to GHL: {e}")
             return {"success": False, "error": str(e)}
     
     def _parse_json_response(self, response_text: str) -> Dict[str, Any]:

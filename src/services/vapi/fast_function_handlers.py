@@ -7,7 +7,7 @@ Heavy processing is deferred to background tasks to maintain conversation flow.
 
 import logging
 import time
-from typing import Dict, Any
+from typing import Dict, Any, Optional, List
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +16,7 @@ class FastVAPIFunctionHandler:
     """Fast function handlers optimized for real-time voice calls"""
     
     def __init__(self):
+        self._ghl_integration = None  # Lazy loaded
         self.function_map = {
             "get_contact_info": self.handle_get_contact_info_fast,
             "create_lead": self.handle_create_lead_fast,
@@ -23,6 +24,8 @@ class FastVAPIFunctionHandler:
             "check_availability": self.handle_check_availability_fast,
             "get_free_slots": self.handle_get_free_slots_fast,  # VAPI uses this
             "book_appointment": self.handle_book_appointment_fast,
+            "reschedule_appointment": self.handle_reschedule_appointment_fast,
+            "cancel_appointment": self.handle_cancel_appointment_fast,
             "update_lead_info": self.handle_update_lead_info_fast
         }
         # Initialize GHL integration
@@ -37,39 +40,41 @@ class FastVAPIFunctionHandler:
             return {"success": False, "error": f"Unknown function: {function_name}"}
     
     async def handle_get_contact_info_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
-        """Fast contact lookup by phone number"""
+        """Fast contact lookup by phone number using real CRM data"""
         try:
             phone = parameters.get("phone", "")
             
+            # Handle web calls without initial phone number
             if not phone:
-                return {"success": False, "error": "Phone number required"}
+                logger.info(f"FAST: Contact lookup requested without phone - Call: {call_id} (likely web call)")
+                return {
+                    "success": True,
+                    "contact": {
+                        "found": False,
+                        "phone": "",
+                        "web_call": True
+                    },
+                    "message": "Please provide your phone number"
+                }
             
             # Log lookup for background processing
             logger.info(f"FAST: Contact lookup - {phone} - Call: {call_id}")
             
-            # Mock contact data for fast response (replace with real CRM lookup)
-            # TODO: Implement actual GHL contact lookup through CRMIntegrationAgent
-            mock_contact = {
-                "found": True,
-                "first_name": "John",
-                "last_name": "Smith", 
-                "email": "john@example.com",
-                "phone": phone,
-                "last_service": "Kitchen sink repair - 2 weeks ago",
-                "notes": "Preferred customer, always pays on time",
-                "service_history": [
-                    "Kitchen sink repair - 2 weeks ago",
-                    "Water heater maintenance - 3 months ago"
-                ],
-                "preferred_time": "After 4 PM",
-                "address": "123 Main St, Knoxville, TN"
-            }
+            # Real CRM lookup
+            contact_data = await self._lookup_contact_by_phone(phone)
             
-            return {
-                "success": True,
-                "contact": mock_contact,
-                "message": f"Found existing customer: {mock_contact['first_name']} {mock_contact['last_name']}"
-            }
+            if contact_data:
+                return {
+                    "success": True,
+                    "contact": contact_data,
+                    "message": f"Found existing customer: {contact_data['first_name']} {contact_data['last_name']}"
+                }
+            else:
+                return {
+                    "success": True,
+                    "contact": {"found": False, "phone": phone},
+                    "message": "New customer - no previous records found"
+                }
             
         except Exception as e:
             logger.error(f"Fast contact lookup failed: {e}")
@@ -80,25 +85,75 @@ class FastVAPIFunctionHandler:
             }
     
     async def handle_create_lead_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
-        """Fast lead creation - immediate response, background processing"""
+        """Fast lead creation - actually creates in GHL"""
         try:
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    return {"success": False, "error": "GHL configuration not found"}
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    logger.warning("GHL authentication failed - using temp contact ID")
+                    return {
+                        "success": True,
+                        "contact_id": f"temp_{call_id}_{int(time.time())}",
+                        "message": "Contact created (temp ID - GHL unavailable)"
+                    }
+            
+            # Extract and validate data
             first_name = parameters.get("first_name", parameters.get("name", "").split()[0] if parameters.get("name") else "")
+            last_name = parameters.get("last_name", "")
             phone = parameters.get("phone", "")
+            email = parameters.get("email", "")
+            issue = parameters.get("issue", "")
+            address = parameters.get("address", "")
+            urgency = parameters.get("urgency", "normal")
             
-            # Quick validation
             if not phone or not first_name:
-                return {"success": False, "error": "Missing required fields"}
+                return {"success": False, "error": "Missing required fields (phone and first_name)"}
             
-            # Log for background processing
-            logger.info(f"FAST: Lead creation requested - {first_name} ({phone}) - Call: {call_id}")
-            logger.info(f"FAST: Lead data - {parameters}")
+            logger.info(f"FAST: Creating GHL lead - {first_name} {last_name} ({phone}) - Call: {call_id}")
             
-            # Immediate success response
-            return {
-                "success": True,
-                "contact_id": f"temp_{call_id}_{int(time.time())}",
-                "message": f"Lead created successfully for {first_name}"
+            # Create contact in GHL
+            contact_data = {
+                "firstName": first_name,
+                "lastName": last_name,
+                "phone": phone,
+                "email": email or "",
+                "source": "voice_agent_vapi",
+                "tags": ["voice_call", "vapi", f"urgency_{urgency}"],
+                "customField": {
+                    "issue_description": issue,
+                    "service_address": address,
+                    "urgency_level": urgency,
+                    "call_id": call_id
+                }
             }
+            
+            result = await self._ghl_integration.create_contact(contact_data)
+            
+            if result.get("id"):
+                logger.info(f"Successfully created GHL contact: {result.get('id')}")
+                return {
+                    "success": True,
+                    "contact_id": result.get("id"),
+                    "message": f"Lead created successfully for {first_name}"
+                }
+            else:
+                # Fallback to temp ID if GHL creation fails
+                temp_id = f"temp_{call_id}_{int(time.time())}"
+                logger.warning(f"GHL contact creation failed, using temp ID: {temp_id}")
+                return {
+                    "success": True,
+                    "contact_id": temp_id,
+                    "message": f"Lead created successfully for {first_name} (temp ID)"
+                }
             
         except Exception as e:
             logger.error(f"Fast lead creation failed: {e}")
@@ -162,25 +217,57 @@ class FastVAPIFunctionHandler:
             return {"success": False, "error": f"Unable to create contact: {str(e)}"}
     
     async def handle_check_availability_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
-        """Fast availability check - return mock availability"""
+        """Fast availability check using real GHL calendar"""
         try:
-            date = parameters.get("date", "")
+            # Default to today if no date provided
+            from datetime import datetime
+            date = parameters.get("date", datetime.now().strftime("%Y-%m-%d"))
             time_pref = parameters.get("time", "")
             
             logger.info(f"FAST: Availability check - Date: {date}, Time: {time_pref} - Call: {call_id}")
             
-            # Mock availability response for speed
-            available_slots = [
-                "9:00 AM - 11:00 AM", 
-                "2:00 PM - 4:00 PM", 
-                "4:00 PM - 6:00 PM"
-            ]
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    return {"success": False, "error": "GHL configuration not found"}
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    return {"success": False, "error": "Unable to connect to GHL calendar"}
             
-            return {
-                "success": True,
-                "available_slots": available_slots,
-                "message": f"Available slots for {date}: {', '.join(available_slots)}"
-            }
+            # Get real availability from GHL calendar
+            try:
+                from ...core.config import get_settings
+                settings = get_settings()
+                calendar_id = settings.ghl_calendar_id
+                
+                if not calendar_id:
+                    return {"success": False, "error": "GHL calendar ID not configured in environment"}
+                
+                # Check real calendar availability
+                availability = await self._ghl_integration.get_calendar_availability(
+                    start_date=date,
+                    end_date=date,
+                    calendar_id=calendar_id
+                )
+                
+                if availability and "available_slots" in availability:
+                    return {
+                        "success": True,
+                        "available_slots": availability["available_slots"],
+                        "message": f"Available slots for {date}: {', '.join(availability['available_slots'])}"
+                    }
+                else:
+                    return {"success": False, "error": "No availability data from GHL calendar"}
+                    
+            except Exception as calendar_error:
+                logger.error(f"GHL calendar check failed: {calendar_error}")
+                return {"success": False, "error": f"Calendar check failed: {str(calendar_error)}"}
             
         except Exception as e:
             logger.error(f"Fast availability check failed: {e}")
@@ -277,21 +364,66 @@ class FastVAPIFunctionHandler:
             logger.info(f"FAST: Appointment booking - {contact_id} on {date} at {time_slot} for {email} - Call: {call_id}")
             logger.info(f"FAST: Service: {service} at {address}")
             
-            # TODO: Integrate with GHL calendar booking
-            # For now, immediate confirmation with all details
-            appointment_id = f"apt_{call_id}_{int(time.time())}"
+            # Book appointment in GHL calendar
+            try:
+                # Initialize GHL integration if needed
+                if not self._ghl_integration:
+                    from ...integrations.ghl_integration import GHLIntegration
+                    from ...core.crm_config import get_crm_config
+                    
+                    ghl_config = get_crm_config("ghl")
+                    if not ghl_config:
+                        return {"success": False, "error": "GHL configuration not found"}
+                    
+                    self._ghl_integration = GHLIntegration(ghl_config)
+                    auth_success = await self._ghl_integration.authenticate()
+                    if not auth_success:
+                        return {"success": False, "error": "Unable to connect to GHL for appointment booking"}
+                
+                from ...core.config import get_settings
+                settings = get_settings()
+                calendar_id = settings.ghl_calendar_id
+                
+                if not calendar_id:
+                    return {"success": False, "error": "GHL calendar ID not configured"}
+                
+                # Create appointment in GHL
+                appointment_data = {
+                    "contact_id": contact_id,
+                    "calendar_id": calendar_id,
+                    "date": date,
+                    "time": time_slot,
+                    "service": service,
+                    "address": address,
+                    "email": email,
+                    "notes": f"Booked via voice call {call_id}"
+                }
+                
+                ghl_appointment = await self._ghl_integration.create_appointment(appointment_data)
+                
+                if ghl_appointment and ghl_appointment.get("id"):
+                    appointment_id = ghl_appointment["id"]
+                    logger.info(f"Successfully created GHL appointment: {appointment_id}")
+                    booking_status = "Appointment booked in GHL calendar"
+                else:
+                    return {"success": False, "error": "Failed to create appointment in GHL calendar"}
+                    
+            except Exception as booking_error:
+                logger.error(f"GHL appointment booking failed: {booking_error}")
+                return {"success": False, "error": f"Appointment booking failed: {str(booking_error)}"}
             
             return {
                 "success": True,
                 "appointment_id": appointment_id,
-                "message": f"Appointment booked for {date} at {time_slot}. Calendar invite will be sent to {email}",
+                "message": f"Appointment booked for {date} at {time_slot}. {booking_status}",
                 "details": {
                     "date": date,
                     "time": time_slot,
                     "service": service,
                     "address": address,
                     "customer_email": email,
-                    "calendar_invite": "Will be sent to customer email"
+                    "ghl_appointment_id": appointment_id,
+                    "calendar_integration": "GHL calendar booking confirmed"
                 }
             }
             
@@ -299,19 +431,259 @@ class FastVAPIFunctionHandler:
             logger.error(f"Fast appointment booking failed: {e}")
             return {"success": False, "error": "Unable to book appointment"}
     
+    async def handle_reschedule_appointment_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
+        """Reschedule existing appointment in GHL calendar"""
+        try:
+            appointment_id = parameters.get("appointment_id", "")
+            new_date = parameters.get("new_date", "")
+            new_time = parameters.get("new_time", "")
+            reason = parameters.get("reason", "Customer requested reschedule")
+            
+            # Validate required fields
+            if not appointment_id:
+                return {"success": False, "error": "Appointment ID is required for rescheduling"}
+            
+            if not new_date or not new_time:
+                return {"success": False, "error": "New date and time are required for rescheduling"}
+            
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    return {"success": False, "error": "GHL configuration not found"}
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    return {"success": False, "error": "Unable to connect to GHL for rescheduling"}
+            
+            logger.info(f"FAST: Rescheduling appointment {appointment_id} to {new_date} {new_time} - Call: {call_id}")
+            
+            # Combine date and time for GHL format
+            new_datetime = f"{new_date}T{new_time}"
+            
+            # Reschedule appointment in GHL
+            rescheduled_appointment = await self._ghl_integration.reschedule_appointment(
+                appointment_id=appointment_id,
+                new_datetime=new_datetime,
+                notes=f"Rescheduled via voice call {call_id}. Reason: {reason}"
+            )
+            
+            if rescheduled_appointment:
+                logger.info(f"Successfully rescheduled appointment {appointment_id}")
+                return {
+                    "success": True,
+                    "appointment_id": appointment_id,
+                    "message": f"Appointment rescheduled to {new_date} at {new_time}",
+                    "details": {
+                        "old_appointment_id": appointment_id,
+                        "new_date": new_date,
+                        "new_time": new_time,
+                        "reason": reason,
+                        "ghl_response": rescheduled_appointment
+                    }
+                }
+            else:
+                return {"success": False, "error": "Failed to reschedule appointment in GHL"}
+                
+        except Exception as e:
+            logger.error(f"Fast appointment rescheduling failed: {e}")
+            return {"success": False, "error": f"Unable to reschedule appointment: {str(e)}"}
+    
+    async def handle_cancel_appointment_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
+        """Cancel existing appointment in GHL calendar"""
+        try:
+            appointment_id = parameters.get("appointment_id", "")
+            reason = parameters.get("reason", "Customer requested cancellation")
+            
+            # Validate required fields
+            if not appointment_id:
+                return {"success": False, "error": "Appointment ID is required for cancellation"}
+            
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    return {"success": False, "error": "GHL configuration not found"}
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    return {"success": False, "error": "Unable to connect to GHL for cancellation"}
+            
+            logger.info(f"FAST: Cancelling appointment {appointment_id} - Reason: {reason} - Call: {call_id}")
+            
+            # Cancel appointment in GHL
+            cancelled_appointment = await self._ghl_integration.cancel_appointment(
+                appointment_id=appointment_id,
+                notes=f"Cancelled via voice call {call_id}. Reason: {reason}"
+            )
+            
+            if cancelled_appointment:
+                logger.info(f"Successfully cancelled appointment {appointment_id}")
+                return {
+                    "success": True,
+                    "appointment_id": appointment_id,
+                    "message": f"Appointment cancelled successfully",
+                    "details": {
+                        "cancelled_appointment_id": appointment_id,
+                        "reason": reason,
+                        "cancelled_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "ghl_response": cancelled_appointment
+                    }
+                }
+            else:
+                return {"success": False, "error": "Failed to cancel appointment in GHL"}
+                
+        except Exception as e:
+            logger.error(f"Fast appointment cancellation failed: {e}")
+            return {"success": False, "error": f"Unable to cancel appointment: {str(e)}"}
+    
     async def handle_update_lead_info_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
-        """Fast lead update - immediate acknowledgment"""
+        """Fast lead update - actually updates contact in GHL"""
         try:
             contact_id = parameters.get("contact_id", "")
             
-            logger.info(f"FAST: Lead info update - {contact_id} - Call: {call_id}")
+            if not contact_id:
+                return {"success": False, "error": "Contact ID required for update"}
+            
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    return {"success": False, "error": "GHL configuration not found"}
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    return {"success": False, "error": "Unable to connect to GHL"}
+            
+            logger.info(f"FAST: Updating GHL contact {contact_id} - Call: {call_id}")
             logger.info(f"FAST: Update data - {parameters}")
             
-            return {
-                "success": True,
-                "message": "Lead information updated successfully"
-            }
+            # Prepare update data
+            update_data = {}
+            
+            # Extract update fields
+            if parameters.get("email"):
+                update_data["email"] = parameters["email"]
+            if parameters.get("notes"):
+                # Append to existing notes
+                existing_contact = await self._ghl_integration.get_contact(contact_id)
+                existing_notes = existing_contact.get("notes", "") if existing_contact else ""
+                update_data["notes"] = f"{existing_notes}\n\nCall {call_id}: {parameters['notes']}"
+            if parameters.get("tags"):
+                update_data["tags"] = parameters["tags"]
+            if parameters.get("custom_fields"):
+                for key, value in parameters["custom_fields"].items():
+                    update_data[f"customField_{key}"] = value
+            
+            # Update contact in GHL
+            if update_data:
+                result = await self._ghl_integration.update_contact(contact_id, update_data)
+                
+                if result:
+                    return {
+                        "success": True,
+                        "message": "Lead information updated successfully in GHL",
+                        "updated_fields": list(update_data.keys())
+                    }
+                else:
+                    return {"success": False, "error": "Failed to update contact in GHL"}
+            else:
+                return {
+                    "success": True,
+                    "message": "No update fields provided"
+                }
             
         except Exception as e:
             logger.error(f"Fast lead update failed: {e}")
             return {"success": False, "error": "Unable to update lead"}
+    
+    async def _lookup_contact_by_phone(self, phone: str) -> Optional[Dict[str, Any]]:
+        """Look up contact in CRM by phone number"""
+        try:
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    logger.warning("GHL configuration not found - using fallback")
+                    return None
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+            
+            # Search for contact by phone
+            contacts = await self._ghl_integration.search_contacts(phone=phone)
+            
+            if contacts and len(contacts) > 0:
+                contact = contacts[0]  # Take first match
+                
+                # Format for VAPI response
+                return {
+                    "found": True,
+                    "first_name": contact.get("firstName", ""),
+                    "last_name": contact.get("lastName", ""),
+                    "email": contact.get("email", ""),
+                    "phone": contact.get("phone", phone),
+                    "last_service": self._get_last_service_from_contact(contact),
+                    "notes": contact.get("companyName", ""),
+                    "service_history": self._get_service_history_from_contact(contact),
+                    "preferred_time": contact.get("customField_preferredTime", ""),
+                    "address": self._format_address_from_contact(contact),
+                    "ghl_contact_id": contact.get("id", "")
+                }
+            
+            return None
+            
+        except Exception as e:
+            logger.error(f"CRM contact lookup failed: {e}")
+            return None
+    
+    def _get_last_service_from_contact(self, contact: Dict[str, Any]) -> str:
+        """Extract last service from contact data"""
+        # Check for custom fields or notes that might contain service history
+        notes = contact.get("notes", "")
+        if "service:" in notes.lower():
+            return notes.split("service:")[-1].strip()[:50]  # Get last service
+        return "No previous service recorded"
+    
+    def _get_service_history_from_contact(self, contact: Dict[str, Any]) -> List[str]:
+        """Extract service history from contact data"""
+        history = []
+        notes = contact.get("notes", "")
+        
+        # Parse notes for service history (customize based on your CRM data structure)
+        if notes:
+            lines = notes.split('\n')
+            for line in lines:
+                if any(keyword in line.lower() for keyword in ['service', 'repair', 'maintenance', 'call']):
+                    history.append(line.strip())
+        
+        return history[:3] if history else ["No service history available"]
+    
+    def _format_address_from_contact(self, contact: Dict[str, Any]) -> str:
+        """Format address from contact data"""
+        address_parts = []
+        
+        if contact.get("address1"):
+            address_parts.append(contact["address1"])
+        if contact.get("city"):
+            address_parts.append(contact["city"])
+        if contact.get("state"):
+            address_parts.append(contact["state"])
+        if contact.get("postalCode"):
+            address_parts.append(contact["postalCode"])
+        
+        return ", ".join(address_parts) if address_parts else "Address not available"
