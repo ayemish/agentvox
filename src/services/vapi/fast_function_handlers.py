@@ -124,10 +124,13 @@ class FastVAPIFunctionHandler:
                 "lastName": last_name, 
                 "name": f"{first_name} {last_name}",
                 "phone": phone,
-                "email": email or "",
                 "source": "voice_agent_vapi",
                 "tags": ["voice_call", "vapi"]
             }
+            
+            # Only add email if it's a valid email address
+            if email and "@" in email:
+                contact_data["email"] = email
             
             logger.info(f"GHL contact data: {contact_data}")
             
