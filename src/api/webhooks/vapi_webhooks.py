@@ -74,6 +74,12 @@ async def vapi_function_call(request: Request):
         logger.info(f"VAPI tool-calls webhook: {len(tool_calls)} calls for call {call_id}")
         logger.info(f"Webhook data keys: {list(webhook_data.keys())}")
         
+        # Check if this is a status update (not a function call)
+        message_type = message.get("type")
+        if message_type in ["status-update", "speech-update", "transcript"]:
+            logger.info(f"Received {message_type} message for call {call_id} - ignoring")
+            return {"status": "received", "message": f"{message_type} processed"}
+        
         if not tool_calls:
             logger.error(f"No tool calls found in webhook data: {webhook_data}")
             return {"error": "No tool calls found"}

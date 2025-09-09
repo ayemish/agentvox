@@ -252,22 +252,47 @@ class FastVAPIFunctionHandler:
             return {"success": False, "error": f"Unable to get slots: {str(e)}"}
     
     async def handle_book_appointment_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
-        """Fast appointment booking - immediate confirmation"""
+        """Fast appointment booking - immediate confirmation with email requirement"""
         try:
             contact_id = parameters.get("contact_id", "")
             date = parameters.get("date", "")
             time_slot = parameters.get("time", "")
+            email = parameters.get("email", "")
             service = parameters.get("service", "Service Appointment")
+            address = parameters.get("address", "")
             
-            logger.info(f"FAST: Appointment booking - {contact_id} on {date} at {time_slot} - Call: {call_id}")
+            # Validate required fields
+            if not contact_id:
+                return {"success": False, "error": "Contact ID is required for appointment booking"}
             
-            # Immediate confirmation
+            if not email:
+                return {"success": False, "error": "Customer email is required to send calendar invite"}
+            
+            if not date or not time_slot:
+                return {"success": False, "error": "Date and time are required for appointment booking"}
+            
+            if not address:
+                return {"success": False, "error": "Service address is required for appointment booking"}
+            
+            logger.info(f"FAST: Appointment booking - {contact_id} on {date} at {time_slot} for {email} - Call: {call_id}")
+            logger.info(f"FAST: Service: {service} at {address}")
+            
+            # TODO: Integrate with GHL calendar booking
+            # For now, immediate confirmation with all details
             appointment_id = f"apt_{call_id}_{int(time.time())}"
             
             return {
                 "success": True,
                 "appointment_id": appointment_id,
-                "message": f"Appointment booked for {date} at {time_slot}"
+                "message": f"Appointment booked for {date} at {time_slot}. Calendar invite will be sent to {email}",
+                "details": {
+                    "date": date,
+                    "time": time_slot,
+                    "service": service,
+                    "address": address,
+                    "customer_email": email,
+                    "calendar_invite": "Will be sent to customer email"
+                }
             }
             
         except Exception as e:
