@@ -830,6 +830,7 @@ async def process_ghl_message(state: Dict[str, Any]):
     """Process GHL message through AI agents (background task)"""
     try:
         logger.info(f"Processing GHL message for customer {state['customer_id']}")
+        print(f"🚀 STARTING BACKGROUND PROCESSING for {state['customer_id']}")
         
         # Import agents
         from .agents.master_orchestrator import MasterOrchestrator
@@ -838,8 +839,12 @@ async def process_ghl_message(state: Dict[str, Any]):
         # Initialize master orchestrator
         orchestrator = MasterOrchestrator()
         
+        print(f"🤖 CALLING MASTER ORCHESTRATOR...")
+        
         # Process through agent pipeline
         result = await orchestrator.process(state)
+        
+        print(f"✅ ORCHESTRATOR COMPLETED")
         
         # Debug: Log what the orchestrator returns
         print(f"🔍 ORCHESTRATOR RESULT: {result}")
