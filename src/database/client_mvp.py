@@ -232,6 +232,17 @@ class MVPDatabaseClient:
                 return None
             return Conversation(**result.data[0])
     
+    async def get_conversation_by_external_id(self, external_conversation_id: str) -> Optional[Conversation]:
+        """Get conversation by external conversation ID (e.g., GHL conversation ID)"""
+        if not self.client:
+            return None
+            
+        async with self.get_client() as client:
+            result = client.table("conversations").select("*").eq("external_conversation_id", external_conversation_id).execute()
+            if not result.data:
+                return None
+            return Conversation(**result.data[0])
+    
     async def update_conversation(
         self, 
         conversation_id: UUID, 

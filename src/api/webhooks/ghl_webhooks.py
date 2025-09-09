@@ -106,7 +106,7 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
             },
             "urgency": "normal",  # Will be determined by agents
             "conversation_context": {},
-            "conversation_id": None  # Will be created in store_conversation_async
+            "conversation_id": None  # Will be found/created using GHL conversation ID
         }
         
         # Process with AI agents asynchronously
@@ -176,17 +176,27 @@ async def store_conversation_async(state: Dict[str, Any], ai_result: Dict[str, A
         
         db = await get_mvp_database()
         
-        # Get or create conversation
-        conversation_id = state.get("conversation_id")
+        # Get or create conversation using GHL's conversation grouping
+        ghl_conversation_id = state["channel_metadata"].get("conversation_id")
+        conversation_id = None
+        
+        if ghl_conversation_id:
+            # Try to find existing conversation by GHL conversation ID
+            existing_conversation = await db.get_conversation_by_external_id(ghl_conversation_id)
+            if existing_conversation:
+                conversation_id = existing_conversation.id
+                logger.info(f"Found existing conversation {conversation_id} for GHL conversation {ghl_conversation_id}")
+        
         if not conversation_id:
-            # Create new conversation with string customer_id (now supports any CRM format)
+            # Create new conversation with GHL conversation ID
             conversation_data = ConversationCreate(
                 customer_id=state["customer_id"],  # GHL contact ID as string
-                channel=state["channel"]
+                channel=state["channel"],
+                external_conversation_id=ghl_conversation_id  # Store GHL conversation ID
             )
             conversation = await db.create_conversation(conversation_data)
             conversation_id = conversation.id
-            logger.info(f"Created new conversation {conversation_id} for customer {state['customer_id']}")
+            logger.info(f"Created new conversation {conversation_id} for GHL conversation {ghl_conversation_id} and customer {state['customer_id']}")
         
         # Store customer message
         customer_message = MessageCreate(
