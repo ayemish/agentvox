@@ -243,6 +243,25 @@ class MVPDatabaseClient:
                 return None
             return Conversation(**result.data[0])
     
+    async def get_conversation_by_customer_channel(self, customer_id: str, channel: str) -> Optional[Conversation]:
+        """Get conversation by customer ID and channel (groups all messages from same contact/channel)"""
+        if not self.client:
+            return None
+            
+        async with self.get_client() as client:
+            result = (
+                client.table("conversations")
+                .select("*")
+                .eq("customer_id", customer_id)
+                .eq("channel", channel)
+                .order("started_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            if not result.data:
+                return None
+            return Conversation(**result.data[0])
+    
     async def update_conversation(
         self, 
         conversation_id: UUID, 
