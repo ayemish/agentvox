@@ -1,0 +1,126 @@
+name: boulevard
+display_name: "Boulevard"
+crm_type: boulevard
+
+# API Endpoints
+endpoints:
+  base_url: "https://api.joinblvd.com"
+  auth_endpoint: "https://api.joinblvd.com/oauth/token"
+  contacts_endpoint: "/v1/clients"
+  appointments_endpoint: "/v1/appointments"
+  leads_endpoint: "/v1/leads"
+  custom_endpoints:
+    services: "/v1/services"
+    staff: "/v1/staff"
+    locations: "/v1/locations"
+    bookings: "/v1/bookings"
+    payments: "/v1/payments"
+    gift_cards: "/v1/gift-cards"
+    memberships: "/v1/memberships"
+    packages: "/v1/packages"
+
+# Authentication Configuration
+auth:
+  auth_type: "api_key"
+  api_key_header: "X-API-KEY"
+  api_key_name: "BOULEVARD_API_KEY"
+  auth_params:
+    business_id: "BOULEVARD_BUSINESS_ID"
+
+# Field Mappings
+field_mapping:
+  # Client fields
+  customer_id: "id"
+  phone_number: "mobilePhone"
+  email: "email"
+  first_name: "firstName"
+  last_name: "lastName"
+  
+  # Appointment fields
+  appointment_id: "id"
+  scheduled_time: "startAt"
+  service_type: "services.0.name"
+  notes: "notes"
+  
+  # Boulevard specific mappings
+  custom_fields:
+    location_id: "locationId"
+    staff_id: "staffId"
+    service_id: "services.0.id"
+    booking_status: "state"
+    duration: "services.0.duration"
+    price: "services.0.price"
+  
+  incoming_mappings:
+    clientId: "customer_id"
+    phoneNumber: "phone_number"
+    emailAddress: "email"
+
+# CRM Capabilities
+capabilities:
+  supports_contacts: true
+  supports_appointments: true
+  supports_leads: true
+  supports_campaigns: false
+  supports_webhooks: true
+  supports_custom_fields: true
+  supports_bulk_operations: false
+  supports_real_time_sync: true
+  supports_pos_integration: true
+
+# Industry-specific configurations
+industry_configs:
+  beauty:
+    location_id: "beauty_location_123"
+    default_services:
+      - "Haircut"
+      - "Hair Color"
+      - "Facial"
+      - "Manicure"
+      - "Pedicure"
+    booking_rules:
+      advance_booking_days: 30
+      cancellation_hours: 24
+      no_show_policy: "charge_50_percent"
+    
+  wellness:
+    location_id: "wellness_location_456"
+    default_services:
+      - "Massage"
+      - "Acupuncture"
+      - "Yoga Class"
+      - "Personal Training"
+    booking_rules:
+      advance_booking_days: 14
+      cancellation_hours: 4
+      no_show_policy: "charge_full"
+
+# Rate limiting and performance
+rate_limit_per_minute: 60
+timeout_seconds: 30
+retry_attempts: 3
+
+# Webhook configuration
+webhook_events:
+  - "client.created"
+  - "client.updated"
+  - "appointment.created"
+  - "appointment.updated"
+  - "appointment.cancelled"
+  - "appointment.completed"
+  - "payment.processed"
+
+# Boulevard-specific configuration
+custom_config:
+  supports_online_booking: true
+  supports_gift_cards: true
+  supports_memberships: true
+  supports_packages: true
+  supports_loyalty_program: true
+  supports_marketing_campaigns: false
+  supports_pos_system: true
+  payment_processing: "stripe"
+  booking_widget_enabled: true
+  mobile_app_integration: true
+  supports_staff_scheduling: true
+  supports_inventory_products: true

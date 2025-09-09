@@ -1,0 +1,70 @@
+# CRM mapping for Tennessee Standard Plumbing
+default_crm: ghl
+
+# Industry-specific CRM mappings
+industries:
+  plumbing: ghl
+  commercial_plumbing: ghl
+
+# Client-specific overrides
+crm_preferences:
+  primary: ghl
+  backup: null  # Tennessee Standard uses GHL exclusively
+  
+# Integration settings
+sync_settings:
+  real_time_sync: true
+  bi_directional: true
+  conflict_resolution: "crm_wins"
+  
+# Tennessee Standard specific CRM configuration
+tennessee_standard_config:
+  # Custom fields mapping
+  custom_fields:
+    service_type: "Service Category"
+    urgency_level: "Priority Level"
+    property_type: "Property Type"
+    preferred_contact_time: "Best Time to Call"
+    technician_assigned: "Assigned Technician"
+    follow_up_date: "Follow Up Date"
+    
+  # Pipeline stages
+  pipeline_stages:
+    emergency: "Emergency Response"
+    qualified_lead: "Qualified Lead"
+    estimate_scheduled: "Estimate Scheduled"
+    estimate_provided: "Estimate Provided"
+    job_scheduled: "Job Scheduled"
+    work_in_progress: "Work in Progress"
+    job_completed: "Job Completed"
+    follow_up: "Follow Up"
+    
+  # Tags for organization
+  default_tags:
+    - "voice-agent"
+    - "tennessee-standard"
+    - "knoxville-area"
+    
+  # Lead sources
+  lead_sources:
+    voice_call: "Voice Agent Call"
+    website: "Website"
+    referral: "Customer Referral"
+    google: "Google Search"
+    emergency: "Emergency Call"
+    
+  # Automated workflows
+  workflows:
+    emergency_response:
+      trigger: "urgency_level = critical"
+      actions:
+        - "assign_to_emergency_tech"
+        - "send_sms_confirmation"
+        - "create_priority_task"
+        
+    follow_up_sequence:
+      trigger: "job_completed"
+      actions:
+        - "schedule_follow_up_call"
+        - "send_review_request"
+        - "add_to_maintenance_list"

@@ -1,0 +1,17 @@
+# CRM mapping for demo real estate client
+default_crm: ghl
+
+# Industry-specific CRM mappings  
+industries:
+  real_estate: ghl
+
+# Client-specific overrides
+crm_preferences:
+  primary: ghl
+  backup: null
+
+# Integration settings
+sync_settings:
+  real_time_sync: true
+  bi_directional: true
+  conflict_resolution: "crm_wins"

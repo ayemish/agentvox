@@ -1,0 +1,219 @@
+name: real_estate
+display_name: "Real Estate Services"
+category: professional_services
+
+# Urgency keywords that trigger high-priority response
+urgency_keywords:
+  - urgent
+  - closing tomorrow
+  - deadline
+  - time sensitive
+  - losing the house
+  - emergency
+  - foreclosure
+  - eviction
+  - contract expires
+  - offer expires
+  - need to sell now
+  - cash offer
+  - multiple offers
+  - bidding war
+  - inspection issues
+
+# Questions to qualify leads and gather information
+qualification_questions:
+  - "Are you looking to buy, sell, or invest in real estate?"
+  - "What's your timeline for making a move?"
+  - "What's your budget range or current home value?"
+  - "Are you pre-approved for a mortgage already?"
+  - "What area or neighborhoods are you interested in?"
+  - "Is this your first time buying/selling a home?"
+  - "Do you currently own a home that needs to be sold?"
+  - "What's most important to you in this process?"
+
+# Available service types with pricing and details
+service_types:
+  - name: "Home Buying Consultation"
+    duration_minutes: 60
+    base_price_min: 0
+    base_price_max: 0
+    description: "Free consultation to discuss buying process and options"
+    requires_onsite: false
+    emergency_service: false
+    qualification_questions:
+      - "What type of property are you looking for?"
+      - "What's your ideal price range?"
+      - "How soon are you looking to purchase?"
+      - "Are you pre-approved for financing?"
+
+  - name: "Home Selling Consultation"
+    duration_minutes: 90
+    base_price_min: 0
+    base_price_max: 0
+    description: "Free market analysis and selling strategy consultation"
+    requires_onsite: true
+    emergency_service: false
+    qualification_questions:
+      - "When are you hoping to sell your home?"
+      - "What's prompting the sale - job relocation, downsizing, upgrading?"
+      - "Have you made any recent improvements to the home?"
+      - "What do you think your home is worth?"
+
+  - name: "Property Valuation"
+    duration_minutes: 45
+    base_price_min: 0
+    base_price_max: 200
+    description: "Comparative market analysis and property valuation"
+    requires_onsite: true
+    emergency_service: false
+    qualification_questions:
+      - "Is this for selling, refinancing, or investment purposes?"
+      - "When was the last time you had the home appraised?"
+      - "Are you familiar with recent sales in your neighborhood?"
+
+  - name: "Investment Property Analysis"
+    duration_minutes: 90
+    base_price_min: 200
+    base_price_max: 500
+    description: "Investment property evaluation and ROI analysis"
+    requires_onsite: true
+    emergency_service: false
+    qualification_questions:
+      - "What type of investment are you considering - rental, flip, commercial?"
+      - "What's your investment budget?"
+      - "Are you looking for cash flow or appreciation?"
+      - "Do you have experience with investment properties?"
+
+  - name: "First-Time Buyer Program"
+    duration_minutes: 120
+    base_price_min: 0
+    base_price_max: 0
+    description: "Comprehensive guidance for first-time homebuyers"
+    requires_onsite: false
+    emergency_service: false
+    qualification_questions:
+      - "Have you researched first-time buyer programs and incentives?"
+      - "What's your target monthly payment?"
+      - "Do you have funds saved for a down payment?"
+      - "Have you spoken with any lenders yet?"
+
+  - name: "Urgent Property Assistance"
+    duration_minutes: 60
+    base_price_min: 100
+    base_price_max: 300
+    description: "Same-day consultation for time-sensitive situations"
+    requires_onsite: false
+    emergency_service: true
+    qualification_questions:
+      - "What's the urgent situation you're facing?"
+      - "What's your deadline?"
+      - "Have you already been working with another agent?"
+      - "What outcome are you hoping to achieve?"
+
+# Pricing psychology and business model
+pricing_psychology:
+  emergency_multiplier: 1.2
+  after_hours_multiplier: 1.1
+  weekend_multiplier: 1.1
+  diagnostic_fee: 0
+  value_anchors:
+    - "maximize your home's value"
+    - "save thousands in negotiations"
+    - "avoid costly mistakes"
+    - "expert market knowledge"
+    - "professional network access"
+  payment_options:
+    - "commission-based (no upfront cost)"
+    - "flat fee options available"
+    - "consultation fees for specific services"
+  financing_available: false
+  insurance_accepted: false
+
+# Legal and professional requirements
+compliance_requirements:
+  - "licensed real estate agent"
+  - "MLS access and membership"
+  - "errors and omissions insurance"
+  - "fair housing compliance"
+  - "state continuing education current"
+  - "brokerage affiliation"
+
+# Business operating hours
+business_hours:
+  monday:
+    start: "08:00"
+    end: "20:00"
+  tuesday:
+    start: "08:00"
+    end: "20:00"
+  wednesday:
+    start: "08:00"
+    end: "20:00"
+  thursday:
+    start: "08:00"
+    end: "20:00"
+  friday:
+    start: "08:00"
+    end: "20:00"
+  saturday:
+    start: "09:00"
+    end: "18:00"
+  sunday:
+    start: "12:00"
+    end: "17:00"
+
+# Service area description
+service_area_description: "We serve the entire metropolitan area and surrounding counties"
+
+# Pre-written response templates
+response_templates:
+  urgent_closing_issue: |
+    I understand you have a time-sensitive closing situation. These issues can often be resolved 
+    with the right approach. I'm available for an immediate consultation to review your options. 
+    Let me connect you with our closing specialist who can help navigate this situation today.
+
+  first_time_buyer_welcome: |
+    Congratulations on taking the first step toward homeownership! As a first-time buyer, 
+    you may qualify for special programs, down payment assistance, and favorable loan terms. 
+    I'd love to schedule a consultation to walk you through the entire process step by step.
+
+  standard_greeting: |
+    Thank you for contacting us about your real estate needs! Whether you're buying your first home, 
+    selling for top dollar, or building an investment portfolio, I'm here to guide you through 
+    every step. I'm a licensed agent with deep local market knowledge. How can I help you today?
+
+  seller_consultation_offer: |
+    I'd be happy to provide a free market analysis of your home's value and discuss strategies 
+    to get you the best price in the shortest time. I can meet you at your property to do a 
+    walkthrough and share comparable sales data. When would be convenient for you?
+
+  buyer_consultation_offer: |
+    Great! I can help you find the perfect home in your budget and timeline. I'll start by 
+    getting you connected with trusted lenders for pre-approval, then we'll search properties 
+    that match your criteria. I have access to exclusive listings before they hit the market.
+
+  investment_property_pitch: |
+    Investment real estate can be an excellent wealth-building strategy when done right. 
+    I specialize in analyzing cash flow, cap rates, and market appreciation potential. 
+    I can show you properties that meet your investment criteria and connect you with 
+    property managers, contractors, and financing specialists.
+
+  market_conditions_update: |
+    Current market conditions are {market_condition}. {market_details}. 
+    This means {impact_for_buyers_sellers}. I can provide you with specific data 
+    for your area and price range to help you make the best decision.
+
+  pricing_consultation: |
+    Most of my services for buyers and sellers are commission-based, meaning no upfront costs to you. 
+    For specialized consultations like investment analysis or property valuations, 
+    fees range from ${price_min}-${price_max}. I'm happy to discuss what makes sense for your situation.
+
+  appointment_scheduling: |
+    Perfect! I have availability for a {service_type} on {date} at {time}. 
+    {location_details}. I'll send you a calendar invite with my contact information. 
+    Please bring {required_documents} if you have them available.
+
+  referral_request: |
+    I work with a network of trusted professionals including mortgage brokers, home inspectors, 
+    contractors, and attorneys. I'm happy to connect you with specialists who can help with 
+    {specific_need}. These relationships often lead to better service and competitive pricing.

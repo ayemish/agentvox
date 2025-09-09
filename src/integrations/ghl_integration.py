@@ -1,0 +1,761 @@
+"""
+GoHighLevel CRM Integration
+"""
+import asyncio
+import aiohttp
+import logging
+from typing import Dict, List, Any, Optional
+from datetime import datetime, timedelta
+
+from ..core.crm_config import CRMConfig, CRMIntegration
+from ..core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+
+class GHLIntegration(CRMIntegration):
+    """GoHighLevel CRM integration implementation"""
+    
+    def __init__(self, config: CRMConfig):
+        self.config = config
+        self.settings = get_settings()
+        self.access_token: Optional[str] = None
+        self.session: Optional[aiohttp.ClientSession] = None
+        
+    async def _get_session(self) -> aiohttp.ClientSession:
+        """Get or create aiohttp session"""
+        if self.session is None:
+            self.session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=self.config.timeout_seconds)
+            )
+        return self.session
+    
+    async def authenticate(self) -> bool:
+        """Authenticate with GoHighLevel using OAuth2"""
+        try:
+            if not self.settings.ghl_api_key:
+                logger.warning("GHL API key not configured, skipping authentication")
+                return True  # Skip auth for MVP
+            
+            session = await self._get_session()
+            
+            # Use PIT token (Personal Integration Token) for authentication
+            self.access_token = self.settings.ghl_api_key
+            
+            # Test the authentication by making a simple API call
+            # For PIT tokens, we need to use the location-specific endpoint with version header
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            # Try the contacts endpoint - it's more likely to work with location context
+            test_url = f"{self.config.endpoints.base_url}/contacts/"
+            if self.settings.ghl_location_id:
+                test_url += f"?locationId={self.settings.ghl_location_id}&limit=1"
+            
+            async with session.get(test_url, headers=headers) as response:
+                if response.status == 200:
+                    logger.info("Successfully authenticated with GoHighLevel using PIT token")
+                    return True
+                else:
+                    response_text = await response.text()
+                    logger.error(f"GHL authentication failed: {response.status} - {response_text}")
+                    return False
+                    
+        except Exception as e:
+            logger.error(f"GHL authentication error: {e}")
+            return False
+    
+    async def create_contact(self, contact_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Create new contact in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            # Map our fields to GHL fields
+            ghl_data = self._map_fields_to_ghl(contact_data)
+            
+            # Add location ID if required
+            if self.settings.ghl_location_id:
+                ghl_data["locationId"] = self.settings.ghl_location_id
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.contacts_endpoint}"
+            
+            async with session.post(url, json=ghl_data, headers=headers) as response:
+                if response.status in [200, 201]:
+                    result = await response.json()
+                    logger.info(f"Created GHL contact: {result.get('id')}")
+                    return self._map_fields_from_ghl(result)
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to create GHL contact: {response.status} - {error_text}")
+                    raise Exception(f"GHL create contact failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error creating GHL contact: {e}")
+            raise
+    
+    async def update_contact(self, contact_id: str, contact_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Update existing contact in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            ghl_data = self._map_fields_to_ghl(contact_data)
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.contacts_endpoint}/{contact_id}"
+            
+            async with session.put(url, json=ghl_data, headers=headers) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    logger.info(f"Updated GHL contact: {contact_id}")
+                    return self._map_fields_from_ghl(result)
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to update GHL contact: {response.status} - {error_text}")
+                    raise Exception(f"GHL update contact failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error updating GHL contact {contact_id}: {e}")
+            raise
+    
+    async def get_contact(self, contact_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieve contact by ID from GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {"Authorization": f"Bearer {self.access_token}"}
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.contacts_endpoint}/{contact_id}"
+            
+            async with session.get(url, headers=headers) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    return self._map_fields_from_ghl(result)
+                elif response.status == 404:
+                    return None
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to get GHL contact: {response.status} - {error_text}")
+                    return None
+                    
+        except Exception as e:
+            logger.error(f"Error getting GHL contact {contact_id}: {e}")
+            return None
+    
+    async def search_contacts(self, search_criteria: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Search contacts in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {"Authorization": f"Bearer {self.access_token}"}
+            
+            # Build query parameters
+            params = {}
+            if "phone" in search_criteria:
+                params["phone"] = search_criteria["phone"]
+            if "email" in search_criteria:
+                params["email"] = search_criteria["email"]
+            if "name" in search_criteria:
+                params["query"] = search_criteria["name"]
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.contacts_endpoint}"
+            
+            async with session.get(url, headers=headers, params=params) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    contacts = result.get("contacts", []) if isinstance(result, dict) else result
+                    return [self._map_fields_from_ghl(contact) for contact in contacts]
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to search GHL contacts: {response.status} - {error_text}")
+                    return []
+                    
+        except Exception as e:
+            logger.error(f"Error searching GHL contacts: {e}")
+            return []
+    
+    async def create_appointment(self, appointment_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Create new appointment in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            # Map appointment data to GHL format
+            ghl_data = self._map_appointment_to_ghl(appointment_data)
+            
+            # Use the correct appointments endpoint from API docs
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.appointments_endpoint}"
+            
+            async with session.post(url, json=ghl_data, headers=headers) as response:
+                if response.status in [200, 201]:
+                    result = await response.json()
+                    logger.info(f"Created GHL appointment: {result.get('id')}")
+                    return self._map_appointment_from_ghl(result)
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to create GHL appointment: {response.status} - {error_text}")
+                    raise Exception(f"GHL create appointment failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error creating GHL appointment: {e}")
+            raise
+    
+    async def update_appointment(self, appointment_id: str, appointment_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Update existing appointment in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            ghl_data = self._map_appointment_to_ghl(appointment_data)
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.appointments_endpoint}/{appointment_id}"
+            
+            async with session.put(url, json=ghl_data, headers=headers) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    logger.info(f"Updated GHL appointment: {appointment_id}")
+                    return self._map_appointment_from_ghl(result)
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to update GHL appointment: {response.status} - {error_text}")
+                    raise Exception(f"GHL update appointment failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error updating GHL appointment {appointment_id}: {e}")
+            raise
+    
+    async def get_available_slots(self, date_range: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Get available appointment slots from GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {"Authorization": f"Bearer {self.access_token}"}
+            
+            # Build parameters for availability check
+            params = {
+                "startDate": date_range.get("start_date"),
+                "endDate": date_range.get("end_date")
+            }
+            
+            calendar_id = self.settings.ghl_calendar_id or date_range.get("calendar_id")
+            if not calendar_id:
+                logger.warning("No calendar ID configured for GHL availability check")
+                return []
+            
+            # Use free-slots endpoint from custom endpoints
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.custom_endpoints['free_slots'].format(calendar_id=calendar_id)}"
+            
+            async with session.get(url, headers=headers, params=params) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    slots = result.get("slots", []) if isinstance(result, dict) else result
+                    return [self._format_time_slot(slot) for slot in slots]
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to get GHL availability: {response.status} - {error_text}")
+                    return []
+                    
+        except Exception as e:
+            logger.error(f"Error getting GHL availability: {e}")
+            return []
+    
+    def _map_fields_to_ghl(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Map our standard fields to GHL format"""
+        ghl_data = {}
+        
+        field_mapping = self.config.field_mapping
+        
+        if "phone_number" in data:
+            ghl_data[field_mapping.phone_number] = data["phone_number"]
+        if "email" in data:
+            ghl_data[field_mapping.email] = data["email"]
+        if "first_name" in data:
+            ghl_data[field_mapping.first_name] = data["first_name"]
+        if "last_name" in data:
+            ghl_data[field_mapping.last_name] = data["last_name"]
+        
+        # Map custom fields
+        for our_field, ghl_field in field_mapping.custom_fields.items():
+            if our_field in data:
+                ghl_data[ghl_field] = data[our_field]
+        
+        return ghl_data
+    
+    def _map_fields_from_ghl(self, ghl_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Map GHL data back to our standard format"""
+        data = {}
+        
+        field_mapping = self.config.field_mapping
+        
+        data["customer_id"] = ghl_data.get(field_mapping.customer_id)
+        data["phone_number"] = ghl_data.get(field_mapping.phone_number)
+        data["email"] = ghl_data.get(field_mapping.email)
+        data["first_name"] = ghl_data.get(field_mapping.first_name)
+        data["last_name"] = ghl_data.get(field_mapping.last_name)
+        
+        # Map custom fields back
+        for our_field, ghl_field in field_mapping.custom_fields.items():
+            if ghl_field in ghl_data:
+                data[our_field] = ghl_data[ghl_field]
+        
+        return data
+    
+    def _map_appointment_to_ghl(self, appointment_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Map appointment data to GHL format - Based on API docs"""
+        ghl_data = {
+            "calendarId": appointment_data.get("calendar_id") or self.settings.ghl_calendar_id,
+            "contactId": appointment_data.get("customer_id"),
+            "startTime": appointment_data.get("scheduled_time"),
+            "endTime": appointment_data.get("end_time"),
+            "title": appointment_data.get("service_type", "Service Appointment"),
+            "appointmentStatus": "confirmed",
+            "notes": appointment_data.get("notes", "")
+        }
+        
+        return ghl_data
+    
+    def _map_appointment_from_ghl(self, ghl_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Map GHL appointment data to our format"""
+        return {
+            "appointment_id": ghl_data.get("id"),
+            "scheduled_time": ghl_data.get("startTime"),
+            "end_time": ghl_data.get("endTime"),
+            "service_type": ghl_data.get("title"),
+            "notes": ghl_data.get("notes"),
+            "customer_id": ghl_data.get("contactId"),
+            "status": ghl_data.get("status")
+        }
+    
+    def _format_time_slot(self, slot_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Format time slot data"""
+        return {
+            "start_time": slot_data.get("startTime"),
+            "end_time": slot_data.get("endTime"),
+            "duration": slot_data.get("duration", 60),
+            "available": True
+        }
+    
+    async def cancel_appointment(self, appointment_id: str, reason: Optional[str] = None) -> Dict[str, Any]:
+        """Cancel an appointment in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            # GHL typically uses status update to cancel
+            cancel_data = {
+                "status": "cancelled",
+                "notes": f"Cancelled: {reason or 'No reason provided'}"
+            }
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.appointments_endpoint}/{appointment_id}"
+            
+            async with session.put(url, json=cancel_data, headers=headers) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    logger.info(f"Cancelled GHL appointment: {appointment_id}")
+                    return self._map_appointment_from_ghl(result)
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to cancel GHL appointment: {response.status} - {error_text}")
+                    raise Exception(f"GHL cancel appointment failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error cancelling GHL appointment {appointment_id}: {e}")
+            raise
+
+    async def reschedule_appointment(self, appointment_id: str, new_datetime: str, reason: Optional[str] = None) -> Dict[str, Any]:
+        """Reschedule an appointment in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            reschedule_data = {
+                "startTime": new_datetime,
+                "notes": f"Rescheduled: {reason or 'Customer request'}"
+            }
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.appointments_endpoint}/{appointment_id}"
+            
+            async with session.put(url, json=reschedule_data, headers=headers) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    logger.info(f"Rescheduled GHL appointment: {appointment_id} to {new_datetime}")
+                    return self._map_appointment_from_ghl(result)
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to reschedule GHL appointment: {response.status} - {error_text}")
+                    raise Exception(f"GHL reschedule appointment failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error rescheduling GHL appointment {appointment_id}: {e}")
+            raise
+
+    async def get_calendar_details(self, calendar_id: Optional[str] = None) -> Dict[str, Any]:
+        """Get calendar details and settings from GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            calendar_id = calendar_id or self.settings.ghl_calendar_id
+            if not calendar_id:
+                raise Exception("No calendar ID provided or configured")
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.custom_endpoints['calendars']}/{calendar_id}"
+            
+            async with session.get(url, headers=headers) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    logger.info(f"Retrieved GHL calendar details for: {calendar_id}")
+                    return result
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to get GHL calendar: {response.status} - {error_text}")
+                    raise Exception(f"GHL get calendar failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error getting GHL calendar {calendar_id}: {e}")
+            raise
+
+    async def get_appointment_details(self, appointment_id: str) -> Dict[str, Any]:
+        """Get specific appointment details from GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.appointments_endpoint}/{appointment_id}"
+            
+            async with session.get(url, headers=headers) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    logger.info(f"Retrieved GHL appointment: {appointment_id}")
+                    return self._map_appointment_from_ghl(result)
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to get GHL appointment: {response.status} - {error_text}")
+                    raise Exception(f"GHL get appointment failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error getting GHL appointment {appointment_id}: {e}")
+            raise
+
+    async def list_appointments(self, contact_id: str, date_range: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+        """List appointments for a contact from GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            params = {"contactId": contact_id}
+            if date_range:
+                if "start_date" in date_range:
+                    params["startDate"] = date_range["start_date"]
+                if "end_date" in date_range:
+                    params["endDate"] = date_range["end_date"]
+            
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.appointments_endpoint}"
+            
+            async with session.get(url, headers=headers, params=params) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    appointments = result.get("appointments", [])
+                    logger.info(f"Retrieved {len(appointments)} GHL appointments for contact: {contact_id}")
+                    return [self._map_appointment_from_ghl(apt) for apt in appointments]
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to list GHL appointments: {response.status} - {error_text}")
+                    return []
+                    
+        except Exception as e:
+            logger.error(f"Error listing GHL appointments for {contact_id}: {e}")
+            return []
+
+    async def check_availability(self, calendar_id: Optional[str] = None, date_time: Optional[str] = None, duration_minutes: int = 60) -> Dict[str, Any]:
+        """Check if a specific time slot is available in GoHighLevel calendar"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            calendar_id = calendar_id or self.settings.ghl_calendar_id
+            if not calendar_id:
+                raise Exception("No calendar ID provided or configured")
+            
+            params = {}
+            if date_time:
+                params["startDate"] = date_time
+            if duration_minutes:
+                params["duration"] = duration_minutes
+            
+            # Use free-slots endpoint to check availability
+            url = f"{self.config.endpoints.base_url}{self.config.endpoints.custom_endpoints['free_slots'].format(calendar_id=calendar_id)}"
+            
+            async with session.get(url, headers=headers, params=params) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    slots = result.get("slots", [])
+                    
+                    # Check if requested time is available
+                    if date_time:
+                        is_available = any(slot.get("startTime") == date_time for slot in slots)
+                        return {
+                            "available": is_available,
+                            "requested_time": date_time,
+                            "alternative_slots": slots[:5] if not is_available else []
+                        }
+                    
+                    return {
+                        "available": len(slots) > 0,
+                        "available_slots": slots
+                    }
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to check GHL availability: {response.status} - {error_text}")
+                    return {"available": False, "error": error_text}
+                    
+        except Exception as e:
+            logger.error(f"Error checking GHL availability: {e}")
+            return {"available": False, "error": str(e)}
+
+    async def send_message(self, contact_id: str, message: str, channel_type: str, channel_metadata: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Send message through the same channel it was received from"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            # Build message payload based on channel type
+            message_data = {
+                "contactId": contact_id,
+                "locationId": self.settings.ghl_location_id,
+                "message": message
+            }
+            
+            # Channel-specific configuration
+            if channel_type.upper() == "SMS":
+                message_data["type"] = "SMS"
+                
+            elif channel_type.upper() == "EMAIL":
+                message_data["type"] = "Email"
+                if channel_metadata:
+                    message_data["subject"] = channel_metadata.get("subject", "Response from Tennessee Standard Plumbing")
+                    message_data["emailMessageId"] = channel_metadata.get("thread_id")  # For email threading
+                    
+            elif channel_type.upper() == "WEBCHAT":
+                message_data["type"] = "GMB" 
+                # Note: GHL uses "GMB" type for website chat
+                
+            elif channel_type.upper() == "FACEBOOK":
+                message_data["type"] = "FB" 
+                if channel_metadata:
+                    message_data["altId"] = channel_metadata.get("fb_thread_id")
+                    
+            elif channel_type.upper() == "INSTAGRAM":
+                message_data["type"] = "IG"
+                if channel_metadata:
+                    message_data["altId"] = channel_metadata.get("ig_thread_id")
+                    
+            elif channel_type.upper() == "WHATSAPP":
+                message_data["type"] = "WhatsApp"
+                
+            elif channel_type.upper() == "GOOGLE_REVIEWS":
+                message_data["type"] = "GMB"
+                message_data["replyMessageBody"] = message
+                
+            else:
+                # Default to SMS if channel type unknown
+                message_data["type"] = "SMS"
+                logger.warning(f"Unknown channel type '{channel_type}', defaulting to SMS")
+            
+            url = f"{self.config.endpoints.base_url}/conversations/messages"
+            
+            async with session.post(url, json=message_data, headers=headers) as response:
+                if response.status in [200, 201]:
+                    result = await response.json()
+                    logger.info(f"Sent {channel_type} message to contact {contact_id}")
+                    return {
+                        "success": True,
+                        "message_id": result.get("messageId"),
+                        "channel": channel_type,
+                        "status": "sent",
+                        "ghl_response": result
+                    }
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to send {channel_type} message: {response.status} - {error_text}")
+                    raise Exception(f"Message send failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error sending {channel_type} message to {contact_id}: {e}")
+            raise
+
+    async def send_sms(self, contact_id: str, message: str) -> Dict[str, Any]:
+        """Send SMS message (convenience method)"""
+        return await self.send_message(contact_id, message, "SMS")
+
+    async def send_email(self, contact_id: str, message: str, subject: str = "Message from Tennessee Standard Plumbing", thread_id: Optional[str] = None) -> Dict[str, Any]:
+        """Send email message (convenience method)"""
+        metadata = {"subject": subject}
+        if thread_id:
+            metadata["thread_id"] = thread_id
+        return await self.send_message(contact_id, message, "EMAIL", metadata)
+
+    async def send_webchat_message(self, contact_id: str, message: str) -> Dict[str, Any]:
+        """Send website chat message (convenience method)"""
+        return await self.send_message(contact_id, message, "WEBCHAT")
+
+    async def send_facebook_message(self, contact_id: str, message: str, fb_thread_id: Optional[str] = None) -> Dict[str, Any]:
+        """Send Facebook message (convenience method)"""
+        metadata = {"fb_thread_id": fb_thread_id} if fb_thread_id else None
+        return await self.send_message(contact_id, message, "FACEBOOK", metadata)
+
+    async def send_instagram_message(self, contact_id: str, message: str, ig_thread_id: Optional[str] = None) -> Dict[str, Any]:
+        """Send Instagram message (convenience method)"""
+        metadata = {"ig_thread_id": ig_thread_id} if ig_thread_id else None
+        return await self.send_message(contact_id, message, "INSTAGRAM", metadata)
+
+    async def get_conversation_history(self, contact_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """Get conversation history for a contact across all channels"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Version": "2021-07-28"
+            }
+            
+            params = {
+                "contactId": contact_id,
+                "limit": limit
+            }
+            
+            url = f"{self.config.endpoints.base_url}/conversations/search"
+            
+            async with session.get(url, headers=headers, params=params) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    conversations = result.get("conversations", [])
+                    
+                    # Extract message history across all channels
+                    message_history = []
+                    for conv in conversations:
+                        for message in conv.get("messages", []):
+                            message_history.append({
+                                "id": message.get("id"),
+                                "channel": message.get("type", "unknown"),
+                                "direction": message.get("direction", "unknown"),
+                                "content": message.get("body", ""),
+                                "timestamp": message.get("dateAdded"),
+                                "contact_id": contact_id,
+                                "conversation_id": conv.get("id")
+                            })
+                    
+                    # Sort by timestamp (newest first)
+                    message_history.sort(key=lambda x: x.get("timestamp", ""), reverse=True)
+                    
+                    logger.info(f"Retrieved {len(message_history)} messages for contact {contact_id}")
+                    return message_history[:limit]
+                    
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to get conversation history: {response.status} - {error_text}")
+                    return []
+                    
+        except Exception as e:
+            logger.error(f"Error getting conversation history for {contact_id}: {e}")
+            return []
+
+    def detect_message_channel(self, webhook_data: Dict[str, Any]) -> str:
+        """Detect which channel a webhook message came from"""
+        message_type = webhook_data.get("type", "").upper()
+        
+        channel_mapping = {
+            "SMS": "SMS",
+            "EMAIL": "EMAIL", 
+            "GMB": "WEBCHAT",  # Google My Business / Website chat
+            "FB": "FACEBOOK",
+            "IG": "INSTAGRAM",
+            "WHATSAPP": "WHATSAPP",
+            "CALL": "VOICE"
+        }
+        
+        detected_channel = channel_mapping.get(message_type, "SMS")  # Default to SMS
+        logger.info(f"Detected message channel: {detected_channel} from webhook type: {message_type}")
+        
+        return detected_channel
+
+    async def respond_to_webhook_message(self, webhook_data: Dict[str, Any], ai_response: str) -> Dict[str, Any]:
+        """Respond to a webhook message using the same channel it came from"""
+        try:
+            # Extract contact and channel info from webhook
+            contact_id = webhook_data.get("contactId")
+            if not contact_id:
+                raise Exception("No contact ID found in webhook data")
+            
+            # Detect the original channel
+            original_channel = self.detect_message_channel(webhook_data)
+            
+            # Extract any channel-specific metadata for threading
+            channel_metadata = {}
+            if original_channel == "EMAIL":
+                channel_metadata["subject"] = f"Re: {webhook_data.get('subject', '')}"
+                channel_metadata["thread_id"] = webhook_data.get("conversationId")
+            elif original_channel == "FACEBOOK":
+                channel_metadata["fb_thread_id"] = webhook_data.get("altId")
+            elif original_channel == "INSTAGRAM":
+                channel_metadata["ig_thread_id"] = webhook_data.get("altId")
+            
+            # Send response through the same channel
+            response_result = await self.send_message(
+                contact_id=contact_id,
+                message=ai_response,
+                channel_type=original_channel,
+                channel_metadata=channel_metadata if channel_metadata else None
+            )
+            
+            logger.info(f"Successfully responded via {original_channel} to contact {contact_id}")
+            return response_result
+            
+        except Exception as e:
+            logger.error(f"Error responding to webhook message: {e}")
+            raise
+
+    async def close(self):
+        """Close the integration and clean up resources"""
+        if self.session:
+            await self.session.close()
+            self.session = None

@@ -1,0 +1,163 @@
+"""
+GoHighLevel Webhook Endpoints
+
+Handles all incoming webhooks from GHL including:
+- Inbound messages (SMS, Email, Chat, Social)
+- Contact updates
+- Appointment changes
+- Multi-channel message routing
+"""
+
+import logging
+from typing import Dict, Any
+
+from fastapi import APIRouter, Request, BackgroundTasks, HTTPException
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/webhooks/ghl", tags=["ghl"])
+
+
+@router.post("/")
+async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks):
+    """Handle incoming GHL webhooks for all channels"""
+    try:
+        # Get raw webhook data
+        webhook_data = await request.json()
+        
+        # Validate webhook (optional - add signature verification)
+        event_type = webhook_data.get("type", "unknown")
+        contact_id = webhook_data.get("contactId")
+        
+        logger.info(f"Received GHL webhook: {event_type} from contact {contact_id}")
+        
+        # Only process inbound message events
+        if event_type not in ["InboundMessage", "ProviderInboundMessage"]:
+            logger.info(f"Ignoring webhook type: {event_type}")
+            return {"status": "ignored", "reason": f"Not processing {event_type}"}
+        
+        if not contact_id:
+            logger.error("No contact ID in webhook")
+            return {"status": "error", "message": "Missing contact ID"}
+        
+        # Extract message content and channel info
+        message_body = webhook_data.get("body", "")
+        message_type = webhook_data.get("messageType", webhook_data.get("type", "SMS"))
+        
+        # Detect channel from GHL webhook
+        from ...integrations.ghl_integration import GHLIntegration
+        from ...core.crm_config import get_crm_config
+        
+        ghl_config = get_crm_config("ghl")
+        ghl_integration = GHLIntegration(ghl_config)
+        detected_channel = ghl_integration.detect_message_channel(webhook_data)
+        
+        # Build state for AI processing
+        state = {
+            "customer_id": contact_id,
+            "current_message": message_body,
+            "channel": detected_channel,
+            "webhook_data": webhook_data,  # Preserve full webhook for response
+            "channel_metadata": {
+                "conversation_id": webhook_data.get("conversationId"),
+                "message_id": webhook_data.get("messageId"),
+                "timestamp": webhook_data.get("dateAdded"),
+                "thread_id": webhook_data.get("emailMessageId"),  # For email threading
+                "alt_id": webhook_data.get("altId")  # For FB/IG threading
+            },
+            "urgency": "normal",  # Will be determined by agents
+            "conversation_context": {},
+            "customer_data": {"customer_id": contact_id}
+        }
+        
+        # Process with AI agents asynchronously
+        background_tasks.add_task(process_ghl_message, state)
+        
+        # Return immediate response to GHL
+        return {
+            "status": "received", 
+            "message": "Processing message",
+            "contact_id": contact_id,
+            "channel": detected_channel
+        }
+        
+    except Exception as e:
+        logger.error(f"GHL webhook processing failed: {e}")
+        return {
+            "status": "error",
+            "message": "Webhook processing failed",
+            "error": str(e)
+        }
+
+
+async def process_ghl_message(state: Dict[str, Any]):
+    """Process GHL message through AI agents (background task)"""
+    try:
+        logger.info(f"Processing GHL message for customer {state['customer_id']}")
+        
+        # Import agents
+        from ...agents.master_orchestrator import MasterOrchestrator
+        from ...agents.communication_agent import CommunicationAgent
+        
+        # Initialize master orchestrator
+        orchestrator = MasterOrchestrator()
+        
+        # Process through agent pipeline
+        result = await orchestrator.process(state)
+        
+        # Get AI response
+        ai_response = result.get("response", {}).get("content", "")
+        
+        if ai_response:
+            # Send response through same channel
+            comm_agent = CommunicationAgent("plumbing", "tennessee_standard")
+            
+            response_result = await comm_agent.send_channel_aware_response(
+                state=state,
+                message=ai_response,
+                contact_id=state["customer_id"]
+            )
+            
+            logger.info(f"GHL response sent: {response_result.get('success', False)}")
+            
+            # Store conversation in Supabase (async)
+            await store_conversation_async(state, result, response_result)
+        else:
+            logger.warning(f"No AI response generated for customer {state['customer_id']}")
+        
+    except Exception as e:
+        logger.error(f"Background GHL message processing failed: {e}")
+
+
+async def store_conversation_async(state: Dict[str, Any], ai_result: Dict[str, Any], response_result: Dict[str, Any]):
+    """Store conversation data in Supabase asynchronously"""
+    try:
+        from ...database.client_mvp import get_mvp_database
+        
+        db = await get_mvp_database()
+        
+        # Store customer message
+        await db.create_message({
+            "conversation_id": state.get("conversation_id"),  # You may need to create conversation first
+            "sender_type": "customer",
+            "content": state["current_message"],
+            "channel": state["channel"],
+            "channel_metadata": state["channel_metadata"],
+            "timestamp": state["channel_metadata"].get("timestamp")
+        })
+        
+        # Store AI response
+        if response_result.get("success"):
+            await db.create_message({
+                "conversation_id": state.get("conversation_id"),
+                "sender_type": "agent",
+                "content": ai_result.get("response", {}).get("content", ""),
+                "channel": state["channel"],
+                "channel_metadata": {"message_id": response_result.get("message_id")},
+                "timestamp": None  # Will use current timestamp
+            })
+        
+        logger.info(f"Conversation stored for customer {state['customer_id']}")
+        
+    except Exception as e:
+        logger.error(f"Failed to store conversation: {e}")

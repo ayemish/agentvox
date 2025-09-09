@@ -1,0 +1,185 @@
+name: plumbing
+display_name: "Plumbing & Water Services"
+category: home_services
+
+# Emergency keywords that trigger high-priority response
+urgency_keywords:
+  - leak
+  - flooding
+  - burst pipe
+  - no water
+  - sewage backup
+  - gas smell
+  - emergency
+  - water everywhere
+  - toilet overflow
+  - frozen pipes
+  - no hot water
+  - pipe burst
+  - water damage
+  - backup
+  - overflow
+  - gushing water
+  - water running
+
+# Questions to qualify leads and gather information
+qualification_questions:
+  - "What type of plumbing issue are you experiencing?"
+  - "Is water currently running or leaking anywhere?"
+  - "Have you tried turning off the main water valve?"
+  - "Is this affecting your ability to use water in your home?"
+  - "How long has this been happening?"
+  - "What type of property is this - house, apartment, or commercial?"
+  - "Are you the owner or a tenant?"
+
+# Available service types with pricing and details
+service_types:
+  - name: "Drain Cleaning"
+    duration_minutes: 90
+    base_price_min: 150
+    base_price_max: 300
+    description: "Clear blocked drains and restore proper flow"
+    requires_onsite: true
+    emergency_service: false
+    qualification_questions:
+      - "Which drain is blocked - kitchen, bathroom, or main line?"
+      - "Is water backing up or draining slowly?"
+      - "Have you tried any drain cleaners or tools?"
+
+  - name: "Toilet Repair"
+    duration_minutes: 60
+    base_price_min: 200
+    base_price_max: 400
+    description: "Fix running, clogged, or leaking toilets"
+    requires_onsite: true
+    emergency_service: false
+    qualification_questions:
+      - "Is the toilet running constantly, clogged, or leaking?"
+      - "Is water on the floor around the toilet?"
+      - "Can you still use other bathrooms in the home?"
+
+  - name: "Pipe Repair"
+    duration_minutes: 120
+    base_price_min: 300
+    base_price_max: 800
+    description: "Repair or replace damaged pipes"
+    requires_onsite: true
+    emergency_service: true
+    qualification_questions:
+      - "Where do you see the leak - under sink, in wall, or basement?"
+      - "How much water is leaking?"
+      - "Do you know where your main water shutoff is?"
+
+  - name: "Water Heater Service"
+    duration_minutes: 150
+    base_price_min: 500
+    base_price_max: 1500
+    description: "Repair or replace water heaters"
+    requires_onsite: true
+    emergency_service: false
+    qualification_questions:
+      - "Do you have no hot water or not enough hot water?"
+      - "What type of water heater - gas, electric, or tankless?"
+      - "How old is your current water heater?"
+
+  - name: "Emergency Plumbing"
+    duration_minutes: 120
+    base_price_min: 250
+    base_price_max: 600
+    description: "Immediate response for plumbing emergencies"
+    requires_onsite: true
+    emergency_service: true
+    qualification_questions:
+      - "Is this preventing you from using your home?"
+      - "Is there active water damage occurring?"
+      - "Have you shut off the main water valve?"
+
+# Pricing psychology and business model
+pricing_psychology:
+  emergency_multiplier: 1.5
+  after_hours_multiplier: 1.3
+  weekend_multiplier: 1.2
+  diagnostic_fee: 89
+  value_anchors:
+    - "prevent water damage"
+    - "protect your home's foundation"
+    - "avoid mold and health issues"
+    - "maintain property value"
+  payment_options:
+    - "cash"
+    - "credit card"
+    - "financing available"
+    - "insurance claims assistance"
+  financing_available: true
+  insurance_accepted: true
+
+# Legal and professional requirements
+compliance_requirements:
+  - "licensed plumber"
+  - "bonded and insured"
+  - "permit required for major work"
+  - "code compliance guarantee"
+  - "warranty on parts and labor"
+
+# Business operating hours
+business_hours:
+  monday:
+    start: "07:00"
+    end: "18:00"
+  tuesday:
+    start: "07:00"
+    end: "18:00"
+  wednesday:
+    start: "07:00"
+    end: "18:00"
+  thursday:
+    start: "07:00"
+    end: "18:00"
+  friday:
+    start: "07:00"
+    end: "18:00"
+  saturday:
+    start: "08:00"
+    end: "16:00"
+  sunday:
+    closed: true
+
+# Service area description
+service_area_description: "We serve the greater metropolitan area within a 25-mile radius"
+
+# Pre-written response templates
+response_templates:
+  emergency_gas_smell: |
+    If you smell gas, please leave the building immediately and call the gas company from a safe location. 
+    Do not use any electrical switches or create sparks. I'm also dispatching our emergency plumber 
+    who will arrive within 2 hours to check your plumbing connections.
+
+  emergency_flooding: |
+    I understand this is a plumbing emergency that could cause significant water damage. 
+    I'm dispatching our emergency technician immediately. In the meantime, try to locate 
+    your main water shutoff valve - it's usually near where the water line enters your home. 
+    Our plumber will arrive within 2 hours.
+
+  standard_greeting: |
+    Thank you for calling our plumbing service! We specialize in drain cleaning, pipe repair, 
+    toilet repair, and water heater service. We're licensed, bonded, and insured with 
+    a satisfaction guarantee. How can I help you today?
+
+  appointment_confirmation: |
+    Perfect! I have you scheduled for {service_type} on {date} at {time}. 
+    The estimated cost is ${price_min}-${price_max} plus our ${diagnostic_fee} service call fee. 
+    Our technician will call 30 minutes before arrival. Is there anything else I can help with?
+
+  pricing_discussion: |
+    Our {service_type} service runs ${price_min}-${price_max} depending on the complexity, 
+    plus our ${diagnostic_fee} diagnostic fee which is waived if you proceed with the repair. 
+    We offer financing options and can work with insurance claims if applicable.
+
+  no_emergency_booking: |
+    I can help you schedule that plumbing service. Our next available appointment is {next_available}. 
+    We also have slots available at {alternative_times}. Which time works better for your schedule?
+
+  water_shutoff_instructions: |
+    Your main water shutoff valve is typically located where the water line enters your home - 
+    usually near the front of the house, in the basement, or by the water meter. 
+    Turn it clockwise to shut off. This will stop the flow of water until we can make the repair.

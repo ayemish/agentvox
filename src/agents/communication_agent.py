@@ -1,0 +1,605 @@
+"""
+Communication Agent - Handles multi-channel communication including SMS, email, and chat.
+"""
+import logging
+import time
+from typing import Any, Dict, List, Optional
+
+import aiohttp
+from langchain_core.messages import HumanMessage
+
+from .base_agent import BaseAgent
+from ..core.config import get_settings
+from ..core.crm_config import get_crm_config, CRMIntegrationFactory
+
+logger = logging.getLogger(__name__)
+
+
+class CommunicationAgent(BaseAgent):
+    """Agent responsible for managing multi-channel communications"""
+    
+    def __init__(self, industry_name: str = "plumbing", client_id: str = "tennessee_standard"):
+        super().__init__("communication_agent")
+        self.settings = get_settings()
+        self.industry_name = industry_name
+        self.client_id = client_id
+        
+        # Initialize CRM integration for messaging
+        try:
+            crm_config = get_crm_config("ghl", client_id)
+            self.crm_integration = CRMIntegrationFactory.create_integration(crm_config)
+            self.messaging_enabled = True
+        except Exception as e:
+            logger.warning(f"Failed to initialize CRM messaging: {e}")
+            self.crm_integration = None
+            self.messaging_enabled = False
+    
+    def get_system_prompt(self) -> str:
+        return """You are a Communication Agent managing multi-channel customer communications.
+
+Your responsibilities:
+1. Handle SMS, email, chat, and voice communications
+2. Ensure message consistency across all channels
+3. Manage communication preferences and timing
+4. Track delivery status and engagement metrics
+5. Coordinate with other agents for unified messaging
+
+Communication channels you manage (via GoHighLevel CRM):
+- SMS: Immediate notifications, confirmations, updates
+- Email: Detailed information, follow-ups, documentation (with threading)
+- Website Chat: Interactive support, quick questions
+- Facebook Messenger: Social media customer engagement
+- Instagram DMs: Social media customer engagement  
+- WhatsApp: International messaging
+- Voice: Real-time conversations, urgent matters
+
+CRITICAL: Always respond through the SAME CHANNEL the customer used.
+- If customer texts → respond via SMS
+- If customer emails → respond via email (preserve thread)
+- If customer uses website chat → respond via website chat
+- If customer uses Facebook → respond via Facebook Messenger
+- If customer uses Instagram → respond via Instagram DMs
+
+Key principles:
+1. Match communication style to channel and customer preference
+2. Maintain context across channel switches
+3. Respect communication frequency limits
+4. Ensure accessibility and clarity
+5. Track engagement and response rates
+
+Your tone should adapt to:
+- Channel norms (SMS: concise, Email: detailed, Voice: conversational)
+- Customer communication style and preferences
+- Urgency and context of the message
+- Professional standards while being personable"""
+    
+    async def process(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """Process communication requirements across channels"""
+        start_time = time.time()
+        
+        try:
+            logger.info(f"Communication agent processing for customer {state['customer_id']}")
+            
+            # Determine optimal communication strategy
+            comm_strategy = await self._determine_communication_strategy(state)
+            self._add_action(state, "communication_strategy_determined", comm_strategy)
+            
+            # Generate appropriate response content
+            response_content = await self._generate_response_content(state, comm_strategy)
+            
+            # Handle multi-channel delivery if needed
+            delivery_results = await self._handle_multi_channel_delivery(
+                state, 
+                comm_strategy, 
+                response_content
+            )
+            
+            # Format final response
+            final_response = await self._format_final_response(
+                state,
+                response_content,
+                comm_strategy,
+                delivery_results
+            )
+            
+            # Update state with communication data
+            updates = {
+                "communication_strategy": comm_strategy,
+                "delivery_results": delivery_results,
+                "response": final_response,
+                "conversation_context": {
+                    **state.get("conversation_context", {}),
+                    "communication_handled": True,
+                    "channels_used": comm_strategy.get("channels", [])
+                }
+            }
+            
+            # Record metrics
+            processing_time = int((time.time() - start_time) * 1000)
+            await self._record_metric("processing_time_ms", processing_time, {
+                "channels": len(comm_strategy.get("channels", [])),
+                "strategy": comm_strategy.get("primary_strategy")
+            })
+            await self._record_interaction(
+                state=state,
+                request_data={
+                    "message": state.get("current_message", ""),
+                    "channel": state.get("channel")
+                },
+                response_data={
+                    "strategy": comm_strategy,
+                    "delivery_results": delivery_results,
+                    "response": final_response
+                },
+                processing_time_ms=processing_time,
+                success=True
+            )
+            
+            logger.info(f"Communication processing completed for customer {state['customer_id']}")
+            return self._update_state(state, updates)
+            
+        except Exception as e:
+            logger.error(f"Communication error for customer {state['customer_id']}: {e}")
+            self._add_error(state, f"Communication failed: {str(e)}")
+            
+            # Provide fallback response
+            fallback_response = self._generate_fallback_response(state)
+            
+            processing_time = int((time.time() - start_time) * 1000)
+            await self._record_interaction(
+                state=state,
+                request_data={"message": state.get("current_message", "")},
+                response_data={"error": str(e), "fallback": True},
+                processing_time_ms=processing_time,
+                success=False,
+                error_message=str(e)
+            )
+            
+            return self._update_state(state, {
+                "response": fallback_response,
+                "communication_error": str(e)
+            })
+    
+    async def _determine_communication_strategy(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """Determine optimal communication strategy"""
+        
+        current_channel = state.get("channel", "voice")
+        intent = state.get("intent", "")
+        priority_level = state.get("priority_level", 3)
+        customer_data = state.get("customer_data", {})
+        
+        strategy = {
+            "primary_channel": current_channel,
+            "channels": [current_channel],
+            "primary_strategy": "immediate_response",
+            "follow_up_required": False,
+            "tone": "professional_friendly",
+            "urgency": "normal"
+        }
+        
+        # Adjust strategy based on intent and priority
+        if intent == "emergency":
+            strategy.update({
+                "primary_strategy": "emergency_response",
+                "urgency": "critical",
+                "tone": "calm_authoritative",
+                "follow_up_required": True
+            })
+            
+        elif intent == "appointment":
+            strategy.update({
+                "primary_strategy": "appointment_confirmation",
+                "channels": [current_channel, "sms"],  # Add SMS for confirmation
+                "follow_up_required": True,
+                "tone": "professional_helpful"
+            })
+            
+        elif intent == "complaint":
+            strategy.update({
+                "primary_strategy": "issue_resolution",
+                "urgency": "high",
+                "tone": "empathetic_solution_focused",
+                "follow_up_required": True
+            })
+            
+        elif priority_level >= 4:
+            strategy.update({
+                "urgency": "high",
+                "follow_up_required": True
+            })
+        
+        # Consider customer communication preferences
+        preferred_channel = customer_data.get("preferred_communication", "")
+        if preferred_channel and preferred_channel != current_channel:
+            if strategy["urgency"] != "critical":  # Don't change channel for emergencies
+                strategy["channels"].append(preferred_channel)
+        
+        return strategy
+    
+    async def _generate_response_content(
+        self, 
+        state: Dict[str, Any], 
+        strategy: Dict[str, Any]
+    ) -> Dict[str, str]:
+        """Generate response content appropriate for communication strategy"""
+        
+        # Get base response from other agents or generate new
+        base_response = state.get("response", {})
+        if isinstance(base_response, dict) and base_response.get("message"):
+            base_message = base_response["message"]
+        else:
+            base_message = await self._generate_base_message(state)
+        
+        # Adapt message for different channels
+        content = {}
+        
+        for channel in strategy["channels"]:
+            if channel == "voice":
+                content[channel] = await self._adapt_for_voice(base_message, strategy)
+            elif channel == "sms":
+                content[channel] = await self._adapt_for_sms(base_message, strategy)
+            elif channel == "email":
+                content[channel] = await self._adapt_for_email(base_message, state, strategy)
+            else:
+                content[channel] = base_message
+        
+        return content
+    
+    async def _adapt_for_voice(self, message: str, strategy: Dict[str, Any]) -> str:
+        """Adapt message for voice communication"""
+        
+        tone = strategy.get("tone", "professional_friendly")
+        urgency = strategy.get("urgency", "normal")
+        
+        # Add appropriate voice cues
+        if urgency == "critical":
+            prefix = "This is urgent. "
+        elif urgency == "high":
+            prefix = "This is important. "
+        else:
+            prefix = ""
+        
+        # Make it more conversational
+        adapted = f"{prefix}{message}"
+        
+        # Add natural pauses and emphasis for voice
+        if "appointment" in message.lower():
+            adapted += " Please let me know if this works for you."
+        elif "help" in message.lower():
+            adapted += " I'm here to assist you with anything else you need."
+        
+        return adapted
+    
+    async def _adapt_for_sms(self, message: str, strategy: Dict[str, Any]) -> str:
+        """Adapt message for SMS (shorter, more concise)"""
+        
+        # Truncate if too long
+        if len(message) > 140:
+            # Use LLM to create concise version
+            prompt = f"Make this message concise for SMS (under 140 chars): {message}"
+            messages = [HumanMessage(content=prompt)]
+            adapted = await self._call_llm(messages, temperature=0.3)
+        else:
+            adapted = message
+        
+        # Add SMS-appropriate closing
+        if strategy.get("follow_up_required"):
+            adapted += " Reply STOP to opt out."
+        
+        return adapted
+    
+    async def _adapt_for_email(
+        self, 
+        message: str, 
+        state: Dict[str, Any], 
+        strategy: Dict[str, Any]
+    ) -> Dict[str, str]:
+        """Adapt message for email (more detailed, structured)"""
+        
+        customer_data = state.get("customer_data", {})
+        name = customer_data.get("first_name", "Valued Customer")
+        
+        subject_line = self._generate_email_subject(state, strategy)
+        
+        # Create structured email body
+        body = f"""Dear {name},
+
+{message}
+
+{self._get_email_additional_info(state, strategy)}
+
+Best regards,
+Customer Support Team
+
+---
+This is an automated message from our voice agent system. 
+If you need immediate assistance, please call us directly.
+"""
+        
+        return {
+            "subject": subject_line,
+            "body": body,
+            "html_body": self._convert_to_html_email(body)
+        }
+    
+    def _generate_email_subject(self, state: Dict[str, Any], strategy: Dict[str, Any]) -> str:
+        """Generate appropriate email subject line"""
+        
+        intent = state.get("intent", "")
+        urgency = strategy.get("urgency", "normal")
+        
+        if intent == "appointment":
+            return "Appointment Confirmation - Your Service Request"
+        elif intent == "emergency":
+            return "URGENT: Emergency Support Response"
+        elif intent == "complaint":
+            return "Re: Your Service Concern - We're Here to Help"
+        elif urgency == "high":
+            return "Important Update Regarding Your Request"
+        else:
+            return "Thank You for Contacting Us"
+    
+    def _get_email_additional_info(self, state: Dict[str, Any], strategy: Dict[str, Any]) -> str:
+        """Get additional information for email"""
+        
+        info_parts = []
+        
+        if state.get("appointment_data"):
+            info_parts.append("Your appointment details are being processed and you'll receive a confirmation shortly.")
+        
+        if strategy.get("follow_up_required"):
+            info_parts.append("We'll follow up with you within 24 hours to ensure your needs are met.")
+        
+        if state.get("ghl_data", {}).get("contact_id"):
+            info_parts.append("Your interaction has been logged in our system for future reference.")
+        
+        return "\n\n".join(info_parts) if info_parts else ""
+    
+    def _convert_to_html_email(self, text_body: str) -> str:
+        """Convert text email to HTML format"""
+        
+        html_body = text_body.replace("\n\n", "</p><p>").replace("\n", "<br>")
+        return f"<html><body><p>{html_body}</p></body></html>"
+    
+    async def _handle_multi_channel_delivery(
+        self,
+        state: Dict[str, Any],
+        strategy: Dict[str, Any],
+        content: Dict[str, str]
+    ) -> Dict[str, Any]:
+        """Handle delivery across multiple channels via GHL"""
+        
+        results = {}
+        contact_id = state.get("customer_data", {}).get("customer_id")
+        
+        if not contact_id:
+            logger.error("No contact ID available for multi-channel delivery")
+            return {"error": "No contact ID"}
+        
+        if not self.messaging_enabled:
+            logger.error("CRM messaging not available")
+            return {"error": "Messaging not configured"}
+        
+        # Authenticate with GHL first
+        try:
+            auth_success = await self.crm_integration.authenticate()
+            if not auth_success:
+                logger.error("Failed to authenticate with GHL for messaging")
+                return {"error": "Authentication failed"}
+        except Exception as e:
+            logger.error(f"GHL authentication error: {e}")
+            return {"error": f"Auth error: {str(e)}"}
+        
+        for channel in strategy["channels"]:
+            try:
+                if channel in content:
+                    # Use GHL multi-channel messaging
+                    result = await self.crm_integration.send_message(
+                        contact_id=contact_id,
+                        message=content[channel],
+                        channel_type=channel.upper(),
+                        channel_metadata=state.get("channel_metadata", {})
+                    )
+                    results[channel] = result
+                    
+                # Voice is handled as immediate response
+                elif channel == "voice":
+                    results[channel] = {"status": "delivered", "immediate": True}
+                    
+            except Exception as e:
+                logger.error(f"Failed to deliver via {channel}: {e}")
+                results[channel] = {"status": "failed", "error": str(e)}
+        
+        # Close GHL connection
+        try:
+            await self.crm_integration.close()
+        except:
+            pass  # Non-critical cleanup error
+        
+        return results
+
+    async def send_channel_aware_response(
+        self,
+        state: Dict[str, Any],
+        message: str,
+        contact_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Send response through the same channel the customer used (primary method)"""
+        try:
+            if not self.messaging_enabled:
+                logger.error("CRM messaging not available")
+                return {"success": False, "error": "Messaging not configured"}
+            
+            # Get contact ID
+            if not contact_id:
+                contact_id = state.get("customer_data", {}).get("customer_id")
+            
+            if not contact_id:
+                logger.error("No contact ID available for channel-aware response")
+                return {"success": False, "error": "No contact ID"}
+            
+            # Authenticate with GHL
+            auth_success = await self.crm_integration.authenticate()
+            if not auth_success:
+                logger.error("Failed to authenticate with GHL")
+                return {"success": False, "error": "Authentication failed"}
+            
+            # Use GHL's webhook response method if webhook data available
+            webhook_data = state.get("webhook_data")
+            if webhook_data:
+                result = await self.crm_integration.respond_to_webhook_message(
+                    webhook_data, message
+                )
+            else:
+                # Fallback to channel detection from state
+                original_channel = state.get("channel", "SMS").upper()
+                channel_metadata = state.get("channel_metadata", {})
+                
+                result = await self.crm_integration.send_message(
+                    contact_id=contact_id,
+                    message=message,
+                    channel_type=original_channel,
+                    channel_metadata=channel_metadata
+                )
+            
+            # Close GHL connection
+            await self.crm_integration.close()
+            
+            logger.info(f"Successfully sent channel-aware response to contact {contact_id}")
+            return {
+                "success": True,
+                "result": result,
+                "channel": result.get("channel", "unknown"),
+                "message_id": result.get("message_id")
+            }
+            
+        except Exception as e:
+            logger.error(f"Failed to send channel-aware response: {e}")
+            return {"success": False, "error": str(e)}
+    
+    async def _send_sms(self, phone_number: str, message: str) -> Dict[str, Any]:
+        """Send SMS via Twilio"""
+        
+        try:
+            sms_message = self.twilio_client.messages.create(
+                body=message,
+                from_=self.settings.twilio_phone_number,
+                to=phone_number
+            )
+            
+            logger.info(f"SMS sent successfully: {sms_message.sid}")
+            return {
+                "status": "delivered",
+                "message_sid": sms_message.sid,
+                "delivery_time": time.time()
+            }
+            
+        except Exception as e:
+            logger.error(f"SMS delivery failed: {e}")
+            return {
+                "status": "failed",
+                "error": str(e),
+                "delivery_time": time.time()
+            }
+    
+    async def _send_email(self, email_address: str, content: Dict[str, str]) -> Dict[str, Any]:
+        """Send email (placeholder - would integrate with email service)"""
+        
+        try:
+            # This would integrate with an email service like SendGrid, SES, etc.
+            logger.info(f"Email would be sent to {email_address}")
+            logger.debug(f"Subject: {content.get('subject', '')}")
+            
+            # Simulate email delivery
+            return {
+                "status": "delivered",
+                "email_id": f"email_{int(time.time())}",
+                "delivery_time": time.time()
+            }
+            
+        except Exception as e:
+            logger.error(f"Email delivery failed: {e}")
+            return {
+                "status": "failed",
+                "error": str(e),
+                "delivery_time": time.time()
+            }
+    
+    async def _format_final_response(
+        self,
+        state: Dict[str, Any],
+        content: Dict[str, str],
+        strategy: Dict[str, Any],
+        delivery_results: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Format the final response for the current channel"""
+        
+        current_channel = state.get("channel", "voice")
+        primary_content = content.get(current_channel, content.get("voice", "Thank you for contacting us."))
+        
+        response = {
+            "message": primary_content,
+            "agent": self.agent_type,
+            "channel": current_channel,
+            "strategy": strategy["primary_strategy"],
+            "multi_channel": len(strategy["channels"]) > 1,
+            "delivery_status": delivery_results
+        }
+        
+        # Add channel-specific metadata
+        if current_channel == "email" and isinstance(primary_content, dict):
+            response.update({
+                "subject": primary_content.get("subject"),
+                "email_body": primary_content.get("body")
+            })
+        
+        # Add follow-up information
+        if strategy.get("follow_up_required"):
+            response["follow_up_scheduled"] = True
+            response["follow_up_timeframe"] = "24 hours"
+        
+        return response
+    
+    async def _generate_base_message(self, state: Dict[str, Any]) -> str:
+        """Generate base message using LLM"""
+        
+        try:
+            customer_message = state.get("current_message", "")
+            intent = state.get("intent", "")
+            sentiment = state.get("sentiment", "neutral")
+            
+            prompt = f"""
+            Generate a helpful, professional response to this customer message:
+            
+            Customer message: "{customer_message}"
+            Intent: {intent}
+            Sentiment: {sentiment}
+            
+            The response should:
+            1. Acknowledge the customer's message
+            2. Address their specific need or concern
+            3. Be helpful and solution-focused
+            4. Maintain a professional but friendly tone
+            
+            Keep it concise but complete.
+            """
+            
+            messages = [HumanMessage(content=prompt)]
+            response = await self._call_llm(messages, temperature=0.7)
+            
+            return response
+            
+        except Exception as e:
+            logger.error(f"Failed to generate base message: {e}")
+            return "Thank you for contacting us. We've received your message and will assist you promptly."
+    
+    def _generate_fallback_response(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """Generate fallback response when communication fails"""
+        
+        return {
+            "message": "Thank you for contacting us. We're experiencing a temporary issue with our communication system, but we've received your message and will get back to you as soon as possible.",
+            "agent": self.agent_type,
+            "fallback": True,
+            "channel": state.get("channel", "voice"),
+            "requires_manual_followup": True
+        }

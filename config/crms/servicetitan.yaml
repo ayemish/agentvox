@@ -1,0 +1,138 @@
+name: servicetitan
+display_name: "ServiceTitan"
+crm_type: servicetitan
+
+# API Endpoints
+endpoints:
+  base_url: "https://api.servicetitan.io"
+  auth_endpoint: "https://auth.servicetitan.io/connect/token"
+  contacts_endpoint: "/crm/v2/customers"
+  appointments_endpoint: "/jpm/v2/jobs"
+  leads_endpoint: "/marketing/v2/leads"
+  custom_endpoints:
+    jobs: "/jpm/v2/jobs"
+    estimates: "/sales/v2/estimates"
+    invoices: "/accounting/v2/invoices"
+    technicians: "/settings/v2/technicians"
+    job_types: "/settings/v2/job-types"
+    price_book: "/pricebook/v2/materialsmarkup"
+    inventory: "/inventory/v2/items"
+    locations: "/settings/v2/business-units"
+
+# Authentication Configuration  
+auth:
+  auth_type: "oauth2"
+  api_key_header: "Authorization"
+  oauth_scopes:
+    - "customers"
+    - "jobs"
+    - "estimates" 
+    - "marketing"
+    - "settings"
+  token_refresh_endpoint: "https://auth.servicetitan.io/connect/token"
+  client_id_key: "ST_CLIENT_ID"
+  client_secret_key: "ST_CLIENT_SECRET"
+  auth_params:
+    tenant: "ST_TENANT_ID"
+
+# Field Mappings
+field_mapping:
+  # Customer fields
+  customer_id: "id"
+  phone_number: "phoneSettings.0.number"
+  email: "emails.0.address"
+  first_name: "name.split(' ')[0]"
+  last_name: "name.split(' ')[1]"
+  
+  # Job/Appointment fields
+  appointment_id: "id"
+  scheduled_time: "appointments.0.start"
+  service_type: "jobType.name"
+  notes: "summary"
+  
+  # ServiceTitan specific mappings
+  custom_fields:
+    job_number: "number"
+    business_unit: "businessUnitId"
+    campaign_id: "campaignId"
+    technician_id: "appointments.0.technician.id"
+    job_status: "jobStatus"
+    priority: "priority"
+  
+  incoming_mappings:
+    customerId: "customer_id"
+    phoneNumber: "phone_number"
+    emailAddress: "email"
+
+# CRM Capabilities
+capabilities:
+  supports_contacts: true
+  supports_appointments: true
+  supports_leads: true
+  supports_campaigns: true
+  supports_webhooks: true
+  supports_custom_fields: true
+  supports_bulk_operations: true
+  supports_real_time_sync: false
+  supports_service_tickets: true
+  supports_inventory: true
+
+# Industry-specific configurations
+industry_configs:
+  plumbing:
+    business_unit_id: "plumbing_unit_123"
+    default_job_type: "Plumbing Service"
+    priority_mapping:
+      critical: "Emergency"
+      high: "High"
+      normal: "Normal"
+      low: "Low"
+    service_categories:
+      - "Drain Cleaning"
+      - "Water Heater"
+      - "Pipe Repair"
+      - "Emergency Plumbing"
+      - "Leak Detection"
+    
+  hvac:
+    business_unit_id: "hvac_unit_456"
+    default_job_type: "HVAC Service"
+    priority_mapping:
+      critical: "Emergency"
+      high: "High"
+      normal: "Normal"
+      low: "Low"
+    service_categories:
+      - "AC Repair"
+      - "Heating Repair"
+      - "Maintenance"
+      - "Installation"
+      - "Emergency HVAC"
+
+# Rate limiting and performance
+rate_limit_per_minute: 100
+timeout_seconds: 45
+retry_attempts: 3
+
+# Webhook configuration
+webhook_events:
+  - "customer.created"
+  - "customer.updated"
+  - "job.created"
+  - "job.updated" 
+  - "job.completed"
+  - "estimate.created"
+  - "estimate.approved"
+
+# ServiceTitan-specific configuration
+custom_config:
+  requires_business_unit: true
+  supports_job_costing: true
+  supports_inventory_tracking: true
+  supports_technician_dispatch: true
+  supports_mobile_app: true
+  estimate_workflow: "auto_create"
+  job_workflow: "manual_dispatch"
+  customer_portal_enabled: true
+  supports_recurring_services: true
+  pricebook_integration: true

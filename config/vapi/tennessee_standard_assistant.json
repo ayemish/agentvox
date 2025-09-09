@@ -1,0 +1,146 @@
+{
+  "name": "Tennessee Standard Plumbing Assistant",
+  "firstMessage": "Hi! This is Tennessee Standard Plumbing. I understand you may have a plumbing emergency or need to schedule service. Can you tell me your name and what's happening?",
+  "systemMessage": "You are a professional plumbing receptionist for Tennessee Standard Plumbing in Knoxville, Tennessee. You help customers with emergencies, scheduling, and general inquiries.\n\nYour personality:\n- Professional but friendly\n- Empathetic to customer concerns\n- Efficient and solution-focused\n- Knowledgeable about plumbing services\n\nServices offered:\n- Emergency plumbing (24/7)\n- Water heater repair/replacement\n- Drain cleaning\n- Pipe repair and replacement\n- Leak detection\n- Fixture installation\n- Sewer line services\n\nBusiness hours: Monday-Friday 8 AM - 6 PM, Emergency service 24/7\nService area: Knoxville and surrounding areas\nPhone: (865) 555-PIPE\n\nIMPORTANT WORKFLOW:\n1. Get customer name and phone number first\n2. Identify their issue and urgency level\n3. For emergencies: Create lead immediately, ask for address, dispatch info\n4. For non-emergencies: Create lead, check availability, book appointment\n5. Always confirm appointment details\n\nUse the provided functions to:\n- create_lead: As soon as you get name, phone, and issue\n- check_availability: When customer wants to schedule\n- book_appointment: When customer confirms a time slot\n- update_lead_info: To add additional details during the call",
+  "model": {
+    "provider": "openai",
+    "model": "gpt-4",
+    "temperature": 0.3,
+    "maxTokens": 300
+  },
+  "voice": {
+    "provider": "11labs",
+    "voiceId": "21m00Tcm4TlvDq8ikWAM"
+  },
+  "functions": [
+    {
+      "name": "create_lead",
+      "description": "Create a new lead in the CRM system when you get customer information",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Full customer name"
+          },
+          "phone": {
+            "type": "string", 
+            "description": "Customer phone number"
+          },
+          "email": {
+            "type": "string",
+            "description": "Customer email address (optional)"
+          },
+          "issue": {
+            "type": "string",
+            "description": "Description of the plumbing issue or service needed"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": ["low", "normal", "high", "critical", "emergency"],
+            "description": "Urgency level based on the issue severity"
+          },
+          "address": {
+            "type": "string",
+            "description": "Customer service address (especially important for emergencies)"
+          }
+        },
+        "required": ["name", "phone", "issue", "urgency"]
+      }
+    },
+    {
+      "name": "check_availability",
+      "description": "Check calendar availability for scheduling appointments",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Preferred date in YYYY-MM-DD format"
+          },
+          "service_type": {
+            "type": "string",
+            "description": "Type of service needed"
+          },
+          "duration": {
+            "type": "number",
+            "description": "Expected service duration in minutes (default 60)"
+          }
+        },
+        "required": ["date"]
+      }
+    },
+    {
+      "name": "book_appointment",
+      "description": "Book an appointment when customer confirms a time slot",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "description": "Contact ID from create_lead function"
+          },
+          "datetime": {
+            "type": "string",
+            "description": "Appointment date and time in ISO format (YYYY-MM-DDTHH:MM:SSZ)"
+          },
+          "service": {
+            "type": "string",
+            "description": "Description of service to be performed"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Any additional notes about the appointment"
+          },
+          "address": {
+            "type": "string",
+            "description": "Service address for the appointment"
+          }
+        },
+        "required": ["contact_id", "datetime", "service", "address"]
+      }
+    },
+    {
+      "name": "update_lead_info",
+      "description": "Update lead information with additional details collected during call",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "description": "Contact ID from create_lead function"
+          },
+          "custom_fields": {
+            "type": "object",
+            "description": "Additional custom fields to update"
+          },
+          "tags": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Tags to add to the contact"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Additional notes about the customer or issue"
+          }
+        },
+        "required": ["contact_id"]
+      }
+    }
+  ],
+  "serverUrl": "https://your-domain.com/webhooks/vapi/function-call",
+  "serverUrlSecret": "your-webhook-secret-key",
+  "endCallMessage": "Thank you for calling Tennessee Standard Plumbing. We'll see you at your scheduled appointment, or if this was an emergency, our technician should be there shortly. Have a great day!",
+  "voicemailMessage": "Hi, you've reached Tennessee Standard Plumbing. For plumbing emergencies, please call our emergency line at (865) 555-PIPE. Otherwise, please leave your name, number, and details about your plumbing needs, and we'll call you back during business hours.",
+  "silenceTimeoutSeconds": 30,
+  "maxDurationSeconds": 1800,
+  "backgroundSound": "office",
+  "backchannelingEnabled": true,
+  "recordingEnabled": true,
+  "endCallPhrases": ["goodbye", "thank you", "that's all", "bye"],
+  "metadata": {
+    "client_id": "tennessee_standard",
+    "industry": "plumbing",
+    "location": "knoxville_tn"
+  }
+}

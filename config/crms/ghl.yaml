@@ -1,0 +1,163 @@
+name: ghl
+display_name: "GoHighLevel"
+crm_type: ghl
+
+# API Endpoints
+endpoints:
+  base_url: "https://services.leadconnectorhq.com"
+  auth_endpoint: "https://services.leadconnectorhq.com/oauth/token"
+  contacts_endpoint: "/contacts"
+  appointments_endpoint: "/calendars/events/appointments"
+  leads_endpoint: "/contacts"
+  campaigns_endpoint: "/campaigns"
+  webhooks_endpoint: "/webhooks"
+  custom_endpoints:
+    # Core endpoints from API docs
+    opportunities: "/opportunities"
+    pipelines: "/opportunities/pipelines"
+    locations: "/locations"
+    calendars: "/calendars"
+    free_slots: "/calendars/{calendar_id}/free-slots"
+    # Conversation & Messaging
+    conversations: "/conversations"
+    messages: "/conversations/messages"
+    # Contact sub-resources
+    contact_tasks: "/contacts/{contactId}/tasks"
+    contact_notes: "/contacts/{contactId}/notes"
+    contact_tags: "/contacts/{contactId}/tags"
+    contact_workflows: "/contacts/{contactId}/workflow/{workflowId}"
+    contact_campaigns: "/contacts/{contactId}/campaigns/{campaignId}"
+
+# Authentication Configuration
+auth:
+  auth_type: "oauth2"
+  api_key_header: "Authorization"
+  oauth_scopes: 
+    - "contacts.readonly"
+    - "contacts.write"
+    - "calendars.readonly"
+    - "calendars.write"
+    - "campaigns.readonly"
+  token_refresh_endpoint: "https://services.leadconnectorhq.com/oauth/token"
+  client_id_key: "GHL_CLIENT_ID"
+  client_secret_key: "GHL_CLIENT_SECRET"
+
+# Field Mappings
+field_mapping:
+  # Contact fields
+  customer_id: "id"
+  phone_number: "phone"
+  email: "email"
+  first_name: "firstName"
+  last_name: "lastName"
+  
+  # Appointment fields
+  appointment_id: "id"
+  scheduled_time: "startTime"
+  service_type: "title"
+  notes: "notes"
+  
+  # Custom field mappings for GHL - Based on API docs AI context fields
+  custom_fields:
+    lead_source: "source"
+    industry: "tags"
+    urgency_level: "customField.urgency"
+    service_category: "customField.service_category"
+    # AI Context Fields from API docs
+    qualification_status: "customField.qualification_status"
+    lead_score: "customField.lead_score"
+    pain_points: "customField.pain_points"
+    communication_preferences: "customField.communication_preferences"
+    conversation_context: "customField.conversation_context"
+    last_interaction_summary: "customField.last_interaction_summary"
+    next_action: "customField.next_action"
+    ai_agent_notes: "customField.ai_agent_notes"
+  
+  # Incoming data mappings
+  incoming_mappings:
+    contactId: "customer_id"
+    phoneNumber: "phone_number"
+    emailAddress: "email"
+
+# CRM Capabilities
+capabilities:
+  supports_contacts: true
+  supports_appointments: true
+  supports_leads: true
+  supports_campaigns: true
+  supports_webhooks: true
+  supports_custom_fields: true
+  supports_bulk_operations: false
+  supports_real_time_sync: true
+
+# Industry-specific configurations
+industry_configs:
+  plumbing:
+    pipeline_id: "plumbing_pipeline_123"
+    default_tags: ["plumbing", "service_call"]
+    custom_fields:
+      service_type: "customField.plumbing_service"
+      emergency_level: "customField.emergency"
+    appointment_types:
+      - "Emergency Plumbing"
+      - "Drain Cleaning" 
+      - "Water Heater Service"
+      - "Pipe Repair"
+  
+  real_estate:
+    pipeline_id: "real_estate_pipeline_456"
+    default_tags: ["real_estate", "lead"]
+    custom_fields:
+      buyer_seller: "customField.transaction_type"
+      price_range: "customField.price_range"
+      timeline: "customField.timeline"
+    appointment_types:
+      - "Buyer Consultation"
+      - "Seller Consultation"
+      - "Property Showing"
+      - "Market Analysis"
+
+# Rate limiting and performance - Based on API docs
+rate_limit_per_minute: 600  # 100 req/10sec burst = ~600/min sustained
+rate_limit_daily: 200000    # 200k req/day per app per resource
+timeout_seconds: 30
+retry_attempts: 3
+
+# Webhook configuration - Based on API docs critical events
+webhook_events:
+  # Contact Events
+  - "ContactCreate"
+  - "ContactUpdate" 
+  - "ContactDelete"
+  - "ContactTagUpdate"
+  - "ContactDndUpdate"
+  # Conversation Events
+  - "InboundMessage"
+  - "OutboundMessage"
+  - "ConversationUnreadWebhook"
+  # Appointment Events
+  - "AppointmentCreate"
+  - "AppointmentUpdate"
+  - "AppointmentDelete"
+  # Opportunity Events
+  - "OpportunityCreate"
+  - "OpportunityUpdate"
+  - "OpportunityStageUpdate" 
+  - "OpportunityStatusUpdate"
+  - "OpportunityMonetaryValueUpdate"
+  # Task & Note Events
+  - "TaskCreate"
+  - "TaskComplete"
+  - "NoteCreate"
+  - "NoteUpdate"
+
+# GHL-specific configuration
+custom_config:
+  location_id_required: true
+  use_conversation_api: true
+  default_conversation_provider: "ghl"
+  supports_sms: true
+  supports_email: true
+  supports_voicemail_drop: true
+  calendar_integration: "native"
+  pipeline_automation: true

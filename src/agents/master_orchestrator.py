@@ -1,0 +1,277 @@
+"""
+Master Orchestrator Agent - Entry point for all requests.
+Handles initial routing and coordination between agents.
+"""
+import logging
+import time
+from typing import Any, Dict
+
+from langchain_core.messages import HumanMessage
+
+from .base_agent import BaseAgent
+
+logger = logging.getLogger(__name__)
+
+
+class MasterOrchestrator(BaseAgent):
+    """Master orchestrator agent that coordinates all other agents"""
+    
+    def __init__(self):
+        super().__init__("master_orchestrator")
+    
+    def get_system_prompt(self) -> str:
+        return """You are the Master Orchestrator for a multiagent voice processing system.
+
+Your role is to:
+1. Analyze incoming requests and determine appropriate routing
+2. Coordinate between different specialized agents
+3. Ensure proper request handling and response quality
+4. Handle high-level decision making and prioritization
+
+You have access to the following agents:
+- Voice Processing Agent: Handles voice transcription and analysis
+- Emergency Agent: Handles urgent/emergency situations
+- Appointment Agent: Manages appointment booking and scheduling
+- Customer Journey Agent: Manages customer lifecycle and sales processes
+- GHL Integration Agent: Handles GoHighLevel CRM operations
+- Communication Agent: Manages SMS, email, and other communications
+- Data Agent: Handles customer data retrieval and management
+- Context Agent: Maintains conversation context and memory
+
+Always prioritize:
+1. Emergency situations (route to Emergency Agent immediately)
+2. Clear customer intent (route to appropriate specialized agent)
+3. Data consistency and quality
+4. Customer experience and satisfaction
+
+Respond with clear, actionable routing decisions."""
+    
+    async def process(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """Process initial request and set up routing"""
+        start_time = time.time()
+        
+        try:
+            logger.info(f"Master orchestrator processing request for customer {state['customer_id']}")
+            
+            # Initialize processing
+            self._add_action(state, "initialize_request", {
+                "customer_id": state["customer_id"],
+                "channel": state["channel"],
+                "message_length": len(state.get("current_message", ""))
+            })
+            
+            # Quick emergency check
+            if await self._check_emergency(state):
+                logger.warning(f"Emergency detected for customer {state['customer_id']}")
+                state["is_emergency"] = True
+                state["priority_level"] = 5
+                self._add_action(state, "emergency_detected")
+                return self._update_state(state, {"next_agent": "emergency"})
+            
+            # Analyze request and set initial routing
+            analysis = await self._analyze_request(state)
+            
+            # Update state with analysis
+            updates = {
+                "intent": analysis["intent"],
+                "priority_level": analysis["priority"],
+                "requires_followup": analysis["requires_followup"],
+                "conversation_context": {
+                    **state.get("conversation_context", {}),
+                    "initial_intent": analysis["intent"],
+                    "orchestrator_analysis": analysis
+                }
+            }
+            
+            # Set initial routing
+            if analysis["intent"] == "emergency":
+                updates["next_agent"] = "emergency"
+                updates["is_emergency"] = True
+            elif analysis["intent"] == "appointment":
+                updates["next_agent"] = "appointment"
+            elif state["channel"] == "voice":
+                updates["next_agent"] = "voice_processing"
+            else:
+                updates["next_agent"] = "communication"
+            
+            self._add_action(state, "request_analyzed", analysis)
+            
+            # Record processing time
+            processing_time = int((time.time() - start_time) * 1000)
+            await self._record_metric("processing_time_ms", processing_time)
+            await self._record_interaction(
+                state=state,
+                request_data={"message": state.get("current_message", "")},
+                response_data=analysis,
+                processing_time_ms=processing_time,
+                success=True
+            )
+            
+            logger.info(f"Master orchestrator routed to {updates['next_agent']} for customer {state['customer_id']}")
+            return self._update_state(state, updates)
+            
+        except Exception as e:
+            logger.error(f"Master orchestrator error for customer {state['customer_id']}: {e}")
+            self._add_error(state, str(e))
+            
+            # Record error
+            processing_time = int((time.time() - start_time) * 1000)
+            await self._record_interaction(
+                state=state,
+                request_data={"message": state.get("current_message", "")},
+                response_data={"error": str(e)},
+                processing_time_ms=processing_time,
+                success=False,
+                error_message=str(e)
+            )
+            
+            # Default to communication agent on error
+            return self._update_state(state, {
+                "next_agent": "communication",
+                "intent": "error_recovery"
+            })
+    
+    async def _check_emergency(self, state: Dict[str, Any]) -> bool:
+        """Quick emergency detection"""
+        message = state.get("current_message", "").lower()
+        
+        emergency_keywords = [
+            "emergency", "urgent", "help", "crisis", "911", "ambulance",
+            "police", "fire", "danger", "threat", "medical", "accident",
+            "hurt", "injured", "bleeding", "pain", "can't breathe"
+        ]
+        
+        # Check for emergency keywords
+        for keyword in emergency_keywords:
+            if keyword in message:
+                return True
+        
+        # Check priority level if already set
+        if state.get("priority_level", 3) >= 5:
+            return True
+        
+        return False
+    
+    async def _analyze_request(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """Analyze the request for routing and prioritization"""
+        message = state.get("current_message", "")
+        channel = state.get("channel", "")
+        
+        # Basic intent classification
+        intent = self._classify_intent(message)
+        
+        # Determine priority based on intent and content
+        priority = self._determine_priority(message, intent, channel)
+        
+        # Check if followup will be required
+        requires_followup = self._requires_followup(message, intent)
+        
+        # LLM analysis for complex cases
+        llm_analysis = await self._llm_analyze_request(state)
+        
+        return {
+            "intent": intent,
+            "priority": priority,
+            "requires_followup": requires_followup,
+            "sentiment": self._analyze_sentiment(message),
+            "entities": self._extract_entities(message),
+            "llm_analysis": llm_analysis,
+            "channel": channel,
+            "complexity": self._assess_complexity(message, intent)
+        }
+    
+    def _determine_priority(self, message: str, intent: str, channel: str) -> int:
+        """Determine request priority (1-5, 5 being highest)"""
+        
+        # Emergency is always highest priority
+        if intent == "emergency":
+            return 5
+        
+        message_lower = message.lower()
+        
+        # High priority indicators
+        high_priority_keywords = ["urgent", "asap", "immediately", "now", "today"]
+        if any(keyword in message_lower for keyword in high_priority_keywords):
+            return 4
+        
+        # Medium-high priority for appointments and complaints
+        if intent in ["appointment", "complaint"]:
+            return 3
+        
+        # Voice calls generally higher priority than text
+        if channel == "voice":
+            return 3
+        
+        # Default priority
+        return 2
+    
+    def _requires_followup(self, message: str, intent: str) -> bool:
+        """Determine if request will require followup"""
+        
+        # These intents typically require followup
+        followup_intents = ["appointment", "complaint", "complex_inquiry"]
+        if intent in followup_intents:
+            return True
+        
+        # Complex questions often need followup
+        message_lower = message.lower()
+        complex_indicators = ["how do i", "what should i", "can you help", "multiple", "several"]
+        if any(indicator in message_lower for indicator in complex_indicators):
+            return True
+        
+        return False
+    
+    def _assess_complexity(self, message: str, intent: str) -> str:
+        """Assess the complexity of the request"""
+        
+        # High complexity intents
+        if intent in ["emergency", "complaint", "complex_inquiry"]:
+            return "high"
+        
+        # Check message length and question words
+        question_words = ["what", "how", "why", "when", "where", "which"]
+        question_count = sum(1 for word in question_words if word in message.lower())
+        
+        if len(message) > 200 or question_count >= 3:
+            return "high"
+        elif len(message) > 100 or question_count >= 2:
+            return "medium"
+        else:
+            return "low"
+    
+    async def _llm_analyze_request(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """Use LLM for detailed request analysis"""
+        try:
+            message = state.get("current_message", "")
+            
+            analysis_prompt = f"""
+            Analyze this customer message and provide structured insights:
+            
+            Message: "{message}"
+            Channel: {state.get('channel', 'unknown')}
+            
+            Please provide:
+            1. Primary intent (one word: emergency, appointment, information, complaint, general)
+            2. Emotional state (positive, negative, neutral, frustrated, urgent)
+            3. Key topics mentioned
+            4. Likelihood this requires human escalation (low, medium, high)
+            5. Estimated resolution complexity (simple, moderate, complex)
+            
+            Respond in JSON format.
+            """
+            
+            messages = [HumanMessage(content=analysis_prompt)]
+            response = await self._call_llm(messages, temperature=0.3)
+            
+            # Parse JSON response (simplified - would use proper JSON parsing)
+            return {
+                "llm_response": response,
+                "analysis_timestamp": time.time()
+            }
+            
+        except Exception as e:
+            logger.warning(f"LLM analysis failed: {e}")
+            return {
+                "error": str(e),
+                "analysis_timestamp": time.time()
+            }
