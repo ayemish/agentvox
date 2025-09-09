@@ -370,7 +370,7 @@ If you need immediate assistance, please call us directly.
         """Handle delivery across multiple channels via GHL"""
         
         results = {}
-        contact_id = state.get("customer_data", {}).get("customer_id")
+        contact_id = state.get("customer_id") or state.get("customer_data", {}).get("customer_id")
         
         if not contact_id:
             logger.error("No contact ID available for multi-channel delivery")
@@ -432,7 +432,7 @@ If you need immediate assistance, please call us directly.
             
             # Get contact ID
             if not contact_id:
-                contact_id = state.get("customer_data", {}).get("customer_id")
+                contact_id = state.get("customer_id") or state.get("customer_data", {}).get("customer_id")
             
             if not contact_id:
                 logger.error("No contact ID available for channel-aware response")

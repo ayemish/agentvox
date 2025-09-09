@@ -209,10 +209,10 @@ class MVPDatabaseClient:
         """Create a new conversation"""
         if not self.client:
             # Mock for testing
-            return Conversation(**conversation_data.dict(), id=UUID("00000000-0000-0000-0000-000000000001"))
+            return Conversation(**conversation_data.model_dump(), id=UUID("00000000-0000-0000-0000-000000000001"))
             
         async with self.get_client() as client:
-            data_dict = conversation_data.dict()
+            data_dict = conversation_data.model_dump()
             data_dict["customer_id"] = str(data_dict["customer_id"])
             data_dict["session_id"] = str(data_dict["session_id"])
             

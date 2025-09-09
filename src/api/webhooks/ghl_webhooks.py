@@ -33,8 +33,7 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
         # Get raw webhook data
         webhook_data = await request.json()
         
-        # Debug: Log the full webhook data structure
-        print(f"🔍 GHL WEBHOOK FULL PAYLOAD: {webhook_data}")
+        # Debug: Log the full webhook data structure  
         logger.info(f"🔍 GHL WEBHOOK DEBUG: Full data received: {webhook_data}")
         
         # Extract data from actual GHL webhook format
@@ -106,7 +105,8 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
                 "alt_id": webhook_data.get("altId")  # For FB/IG threading
             },
             "urgency": "normal",  # Will be determined by agents
-            "conversation_context": {}
+            "conversation_context": {},
+            "conversation_id": None  # Will be created in store_conversation_async
         }
         
         # Process with AI agents asynchronously
@@ -172,31 +172,46 @@ async def store_conversation_async(state: Dict[str, Any], ai_result: Dict[str, A
     """Store conversation data in Supabase asynchronously"""
     try:
         from ...database.client_mvp import get_mvp_database
+        from ...database.models_mvp import ConversationCreate, MessageCreate
         
         db = await get_mvp_database()
         
+        # Get or create conversation
+        conversation_id = state.get("conversation_id")
+        if not conversation_id:
+            # Create new conversation with string customer_id (now supports any CRM format)
+            conversation_data = ConversationCreate(
+                customer_id=state["customer_id"],  # GHL contact ID as string
+                channel=state["channel"]
+            )
+            conversation = await db.create_conversation(conversation_data)
+            conversation_id = conversation.id
+            logger.info(f"Created new conversation {conversation_id} for customer {state['customer_id']}")
+        
         # Store customer message
-        await db.create_message({
-            "conversation_id": state.get("conversation_id"),  # You may need to create conversation first
-            "sender_type": "customer",
-            "content": state["current_message"],
-            "channel": state["channel"],
-            "direction": "inbound",
-            "channel_metadata": state["channel_metadata"]
-        })
+        customer_message = MessageCreate(
+            conversation_id=conversation_id,
+            sender_type="customer",
+            content=state["current_message"],
+            channel=state["channel"],
+            direction="inbound",
+            channel_metadata=state["channel_metadata"]
+        )
+        await db.create_message(customer_message)
         
         # Store AI response
         if response_result.get("success"):
-            await db.create_message({
-                "conversation_id": state.get("conversation_id"),
-                "sender_type": "agent",
-                "content": ai_result.get("response", {}).get("content", ""),
-                "channel": state["channel"],
-                "direction": "outbound",
-                "channel_metadata": {"message_id": response_result.get("message_id")}
-            })
+            ai_message = MessageCreate(
+                conversation_id=conversation_id,
+                sender_type="agent",
+                content=ai_result.get("response", {}).get("content", ""),
+                channel=state["channel"],
+                direction="outbound",
+                channel_metadata={"message_id": response_result.get("message_id")}
+            )
+            await db.create_message(ai_message)
         
-        logger.info(f"Conversation stored for customer {state['customer_id']}")
+        logger.info(f"Full conversation tracking completed for customer {state['customer_id']}")
         
     except Exception as e:
         logger.error(f"Failed to store conversation: {e}")

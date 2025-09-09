@@ -133,7 +133,7 @@ class Customer(CustomerBase):
 # =====================================================
 
 class ConversationBase(BaseModel):
-    customer_id: UUID
+    customer_id: str = Field(..., max_length=255, description="Customer ID from CRM system")
     session_id: UUID = Field(default_factory=uuid4, description="Session grouping ID")
     channel: str = Field(..., max_length=50, description="Communication channel")
     external_conversation_id: Optional[str] = Field(None, max_length=255, description="External system ID")
@@ -250,7 +250,7 @@ class Message(MessageBase):
 # =====================================================
 
 class AppointmentBase(BaseModel):
-    customer_id: UUID
+    customer_id: str = Field(..., max_length=255, description="Customer ID from CRM system")
     conversation_id: Optional[UUID] = Field(None, description="Related conversation")
     
     # Multi-CRM appointment tracking
@@ -307,7 +307,7 @@ class Appointment(AppointmentBase):
 # =====================================================
 
 class ConversationSummaryBase(BaseModel):
-    customer_id: UUID
+    customer_id: str = Field(..., max_length=255, description="Customer ID from CRM system")
     summary_type: str = Field(..., max_length=50, description="Type of summary")
     date_range_start: datetime = Field(..., description="Summary period start")
     date_range_end: datetime = Field(..., description="Summary period end")
