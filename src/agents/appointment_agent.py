@@ -12,8 +12,8 @@ from langchain_core.messages import HumanMessage
 
 from .base_agent import BaseAgent
 from ..core.config import get_settings
-from ..database.client import get_database
-from ..database.models import AppointmentCreate, AppointmentUpdate
+from ..database.client_mvp import get_mvp_database
+from ..database.models_mvp import AppointmentCreate, AppointmentUpdate
 
 logger = logging.getLogger(__name__)
 
@@ -486,7 +486,7 @@ Your tone should be:
         """Get customer's appointments from database"""
         
         try:
-            db = await get_database()
+            db = await get_mvp_database()
             appointments = await db.get_customer_appointments(UUID(customer_id))
             return [appt.dict() for appt in appointments]
         except Exception as e:

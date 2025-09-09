@@ -9,8 +9,8 @@ from uuid import UUID
 from langchain_core.messages import HumanMessage
 
 from .base_agent import BaseAgent
-from ..database.client import get_database
-from ..database.models import CustomerCreate, CustomerUpdate
+from ..database.client_mvp import get_mvp_database
+from ..database.models_mvp import CustomerCreate, CustomerUpdate
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +158,7 @@ Always ensure:
         phone_number = state.get("phone_number", "")
         customer_id = state.get("customer_id")
         
-        db = await get_database()
+        db = await get_mvp_database()
         
         # Try to find existing customer by phone number
         if phone_number:
@@ -166,7 +166,7 @@ Always ensure:
             if customer:
                 logger.info(f"Found existing customer: {customer.id}")
                 return {
-                    **customer.dict(),
+                    **customer.model_dump(),
                     "is_new_customer": False
                 }
         
@@ -178,7 +178,7 @@ Always ensure:
                 if customer:
                     logger.info(f"Found customer by ID: {customer.id}")
                     return {
-                        **customer.dict(),
+                        **customer.model_dump(),
                         "is_new_customer": False
                     }
             except (ValueError, TypeError):
@@ -205,7 +205,7 @@ Always ensure:
             priority_level=state.get("priority_level", 3)
         )
         
-        db = await get_database()
+        db = await get_mvp_database()
         new_customer = await db.create_customer(customer_data)
         
         logger.info(f"Created new customer: {new_customer.id}")
@@ -346,12 +346,12 @@ Always ensure:
             )
             
             # Update in database
-            db = await get_database()
+            db = await get_mvp_database()
             updated_customer = await db.update_customer(UUID(str(customer_id)), update_data)
             
             if updated_customer:
                 return {
-                    **updated_customer.dict(),
+                    **updated_customer.model_dump(),
                     **customer_data  # Preserve enriched data
                 }
             
@@ -364,13 +364,13 @@ Always ensure:
         """Get customer interaction history"""
         
         try:
-            db = await get_database()
+            db = await get_mvp_database()
             interactions = await db.get_customer_interactions(
                 UUID(customer_id), 
                 limit=20  # Get recent interactions
             )
             
-            return [interaction.dict() for interaction in interactions]
+            return [interaction.model_dump() for interaction in interactions]
             
         except Exception as e:
             logger.error(f"Failed to get interaction history: {e}")

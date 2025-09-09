@@ -181,8 +181,8 @@ async def store_conversation_async(state: Dict[str, Any], ai_result: Dict[str, A
             "sender_type": "customer",
             "content": state["current_message"],
             "channel": state["channel"],
-            "channel_metadata": state["channel_metadata"],
-            "timestamp": state["channel_metadata"].get("timestamp")
+            "direction": "inbound",
+            "channel_metadata": state["channel_metadata"]
         })
         
         # Store AI response
@@ -192,8 +192,8 @@ async def store_conversation_async(state: Dict[str, Any], ai_result: Dict[str, A
                 "sender_type": "agent",
                 "content": ai_result.get("response", {}).get("content", ""),
                 "channel": state["channel"],
-                "channel_metadata": {"message_id": response_result.get("message_id")},
-                "timestamp": None  # Will use current timestamp
+                "direction": "outbound",
+                "channel_metadata": {"message_id": response_result.get("message_id")}
             })
         
         logger.info(f"Conversation stored for customer {state['customer_id']}")

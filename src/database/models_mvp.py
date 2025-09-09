@@ -23,7 +23,7 @@ class AgentMetric(AgentMetricBase):
     created_at: datetime = Field(default_factory=datetime.now)
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 class AgentInteractionBase(BaseModel):
     customer_id: str = Field(..., max_length=255, description="Customer ID (UUID or string)")
@@ -39,7 +39,7 @@ class AgentInteraction(AgentInteractionBase):
     created_at: datetime = Field(default_factory=datetime.now)
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 class AgentInteractionCreate(AgentInteractionBase):
     pass
@@ -65,7 +65,7 @@ class IndustryConfig(IndustryConfigBase):
     updated_at: datetime = Field(default_factory=datetime.now)
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 # =====================================================
@@ -125,7 +125,7 @@ class Customer(CustomerBase):
     updated_at: datetime = Field(default_factory=datetime.now)
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 # =====================================================
@@ -198,7 +198,7 @@ class Conversation(ConversationBase):
     last_activity: datetime = Field(default_factory=datetime.now)
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 # =====================================================
@@ -242,7 +242,7 @@ class Message(MessageBase):
     created_at: datetime = Field(default_factory=datetime.now)
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 # =====================================================
@@ -299,7 +299,7 @@ class Appointment(AppointmentBase):
     updated_at: datetime = Field(default_factory=datetime.now)
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 # =====================================================
@@ -338,7 +338,7 @@ class ConversationSummary(ConversationSummaryBase):
     created_at: datetime = Field(default_factory=datetime.now)
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 # =====================================================
@@ -386,7 +386,7 @@ class CRMSyncLog(CRMSyncLogBase):
     completed_at: Optional[datetime] = Field(None, description="When sync completed")
 
     class Config:
-        orm_mode = True
+        from_attributes = True
 
 
 # =====================================================

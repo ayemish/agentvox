@@ -9,8 +9,8 @@ from typing import Any, Dict, Optional
 from langchain_core.messages import HumanMessage
 
 from .base_agent import BaseAgent
-from ..database.models import VoiceTranscriptBase
-from ..database.client import get_database
+from ..database.models_mvp import VoiceTranscriptBase
+from ..database.client_mvp import get_mvp_database
 
 logger = logging.getLogger(__name__)
 
@@ -307,7 +307,7 @@ Always prioritize:
     ) -> None:
         """Store voice transcript in database"""
         try:
-            db = await get_database()
+            db = await get_mvp_database()
             
             # Create a placeholder interaction ID if not available
             interaction_id = state.get("interaction_id")

@@ -96,7 +96,7 @@ class BaseAgent(ABC):
                 agent_type=self.agent_type,
                 metric_name=metric_name,
                 metric_value=metric_value,
-                metadata=metadata
+                metadata=metadata or {}
             )
             await db.record_agent_metric(metric)
         except Exception as e:

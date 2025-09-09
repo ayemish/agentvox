@@ -11,7 +11,7 @@ from langchain_core.messages import HumanMessage
 
 from .base_agent import BaseAgent
 from ..core.config import get_settings
-from ..database.client import get_database
+from ..database.client_mvp import get_mvp_database
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +204,7 @@ Always ensure:
         """Get context from database"""
         
         try:
-            db = await get_database()
+            db = await get_mvp_database()
             customer_id = state["customer_id"]
             channel = state.get("channel", "voice")
             
@@ -403,9 +403,9 @@ Always ensure:
         """Update conversation state in database"""
         
         try:
-            from ..database.models import ConversationStateCreate, ConversationStateUpdate
+            from ..database.models_mvp import ConversationStateCreate, ConversationStateUpdate
             
-            db = await get_database()
+            db = await get_mvp_database()
             customer_id = state["customer_id"]
             channel = state.get("channel", "voice")
             
