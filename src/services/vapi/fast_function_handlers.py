@@ -19,10 +19,14 @@ class FastVAPIFunctionHandler:
         self.function_map = {
             "get_contact_info": self.handle_get_contact_info_fast,
             "create_lead": self.handle_create_lead_fast,
+            "create_contact": self.handle_create_contact_fast,  # VAPI uses this
             "check_availability": self.handle_check_availability_fast,
+            "get_free_slots": self.handle_get_free_slots_fast,  # VAPI uses this
             "book_appointment": self.handle_book_appointment_fast,
             "update_lead_info": self.handle_update_lead_info_fast
         }
+        # Initialize GHL integration
+        self._ghl_integration = None
     
     async def handle_function_call(self, function_name: str, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
         """Route function call to appropriate fast handler"""
@@ -100,6 +104,63 @@ class FastVAPIFunctionHandler:
             logger.error(f"Fast lead creation failed: {e}")
             return {"success": False, "error": "Unable to create lead"}
     
+    async def handle_create_contact_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
+        """Fast contact creation using GHL integration - VAPI function"""
+        try:
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    return {"success": False, "error": "GHL configuration not found"}
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    return {"success": False, "error": "GHL authentication failed"}
+            
+            # Extract contact data
+            name = parameters.get("name", "")
+            phone = parameters.get("phone", "")
+            email = parameters.get("email", "")
+            
+            # Parse name
+            name_parts = name.split() if name else []
+            first_name = name_parts[0] if name_parts else "Guest"
+            last_name = " ".join(name_parts[1:]) if len(name_parts) > 1 else ""
+            
+            # Create contact in GHL
+            contact_data = {
+                "firstName": first_name,
+                "lastName": last_name,
+                "phone": phone or "",
+                "email": email or "",
+                "source": "voice_agent_vapi",
+                "tags": ["voice_call", "vapi"]
+            }
+            
+            logger.info(f"Creating GHL contact: {contact_data}")
+            result = await self._ghl_integration.create_contact(contact_data)
+            
+            if result.get("id"):
+                logger.info(f"Created GHL contact: {result.get('id')}")
+                return {
+                    "success": True,
+                    "contact_id": result.get("id"),
+                    "message": f"Contact created for {first_name}"
+                }
+            else:
+                return {
+                    "success": False,
+                    "error": "Failed to create contact in GHL"
+                }
+            
+        except Exception as e:
+            logger.error(f"Fast contact creation failed: {e}")
+            return {"success": False, "error": f"Unable to create contact: {str(e)}"}
+    
     async def handle_check_availability_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
         """Fast availability check - return mock availability"""
         try:
@@ -124,6 +185,71 @@ class FastVAPIFunctionHandler:
         except Exception as e:
             logger.error(f"Fast availability check failed: {e}")
             return {"success": False, "error": "Unable to check availability"}
+    
+    async def handle_get_free_slots_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
+        """Get free calendar slots using GHL integration - VAPI function"""
+        try:
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    return {"success": False, "error": "GHL configuration not found"}
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    return {"success": False, "error": "GHL authentication failed"}
+            
+            # Extract parameters
+            calendar_id = parameters.get("calendarId", "")
+            timezone = parameters.get("timeZone", "America/New_York")  # Default timezone
+            start_date = parameters.get("startDate")
+            end_date = parameters.get("endDate")
+            
+            # Convert timestamps if needed
+            from datetime import datetime
+            if isinstance(start_date, (int, float)):
+                start_date = datetime.fromtimestamp(start_date / 1000).strftime("%Y-%m-%d")
+            if isinstance(end_date, (int, float)):
+                end_date = datetime.fromtimestamp(end_date / 1000).strftime("%Y-%m-%d")
+            
+            logger.info(f"Getting free slots for calendar {calendar_id} from {start_date} to {end_date}")
+            
+            # Get available slots from GHL
+            slots_result = await self._ghl_integration.get_available_slots({
+                "calendar_id": calendar_id,
+                "start_date": start_date,
+                "end_date": end_date,
+                "timezone": timezone
+            })
+            
+            if slots_result:
+                # Format response for VAPI
+                formatted_slots = {}
+                for slot in slots_result:
+                    date = slot.get("date", "")
+                    if date not in formatted_slots:
+                        formatted_slots[date] = {"slots": []}
+                    formatted_slots[date]["slots"].append(slot.get("time", ""))
+                
+                return {
+                    "success": True,
+                    "message": "Available slots retrieved",
+                    **formatted_slots
+                }
+            else:
+                return {
+                    "success": True,
+                    "message": "No available slots found",
+                    "slots": {}
+                }
+            
+        except Exception as e:
+            logger.error(f"Get free slots failed: {e}")
+            return {"success": False, "error": f"Unable to get slots: {str(e)}"}
     
     async def handle_book_appointment_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
         """Fast appointment booking - immediate confirmation"""
