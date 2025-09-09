@@ -11,4 +11,6 @@ COPY templates ./templates
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "uvicorn src.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+COPY start.sh ./start.sh
+RUN chmod +x start.sh
+CMD ["./start.sh"]
