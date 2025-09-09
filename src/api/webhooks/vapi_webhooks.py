@@ -69,17 +69,35 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
     try:
         webhook_data = await request.json()
         
-        # VAPI sends tool-calls in message.toolCalls format
+        # Let's log the entire webhook data to see what VAPI is actually sending
+        logger.info(f"VAPI webhook received - full data: {webhook_data}")
+        
+        # VAPI sends tool calls in message.toolCallList according to official docs
         message = webhook_data.get("message", {})
-        tool_calls = message.get("toolCalls", [])
+        tool_calls = message.get("toolCallList", [])
+        
+        # Also check at root level (some VAPI versions send it here)
+        if not tool_calls:
+            tool_calls = webhook_data.get("toolCallList", [])
+            
+        # Also check for toolWithToolCallList format
+        if not tool_calls and "toolWithToolCallList" in webhook_data:
+            tool_with_calls = webhook_data.get("toolWithToolCallList", [])
+            tool_calls = []
+            for item in tool_with_calls:
+                if "toolCall" in item:
+                    tool_calls.append(item["toolCall"])
+        
         call_id = webhook_data.get("call", {}).get("id", webhook_data.get("call_id", "unknown"))
+        message_type = message.get("type") if message else webhook_data.get("type")
         
         logger.info(f"VAPI tool-calls webhook: {len(tool_calls)} calls for call {call_id}")
         logger.info(f"Webhook data keys: {list(webhook_data.keys())}")
+        logger.info(f"Message keys: {list(message.keys()) if message else 'No message'}")
+        logger.info(f"Message type: {message_type}")
         logger.info(f"VAPI webhook processing v2.0 - using results array format")
         
         # Check if this is an end-of-call-report - route to AI agents for processing
-        message_type = message.get("type")
         if message_type == "end-of-call-report":
             logger.info(f"Received end-of-call-report for call {call_id} - routing to AI agents")
             # Extract call data for AI processing
@@ -102,11 +120,10 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
         # Handle multiple tool calls (VAPI can send multiple)
         results = []
         for tool_call in tool_calls:
-            function_data = tool_call.get("function", {})
-            function_name = function_data.get("name")
-            
-            # Parse arguments - could be string or dict
-            arguments = function_data.get("arguments", {})
+            # According to VAPI docs, tool call has id, name, and arguments at root level
+            tool_call_id = tool_call.get("id")
+            function_name = tool_call.get("name")
+            arguments = tool_call.get("arguments", {})
             if isinstance(arguments, str):
                 import json
                 try:
@@ -124,16 +141,18 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
             
             # Format result for this tool call based on success
             if result.get("success", False):
-                # Successful function call - return the actual data
+                # Successful function call - return the actual data as a single-line string
                 response_data = {k: v for k, v in result.items() if k != "success"}
+                # VAPI requires result to be a string, not an object
+                result_string = json.dumps(response_data) if response_data else "Success"
                 tool_result = {
-                    "toolCallId": tool_call.get("id"),
-                    "result": response_data
+                    "toolCallId": tool_call_id,
+                    "result": result_string
                 }
             else:
                 # Failed function call - return error
                 tool_result = {
-                    "toolCallId": tool_call.get("id"), 
+                    "toolCallId": tool_call_id, 
                     "error": result.get("error", "Function failed")
                 }
             results.append(tool_result)

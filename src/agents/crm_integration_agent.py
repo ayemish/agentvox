@@ -560,6 +560,11 @@ Industry-specific considerations:
             if state.get("channel") != "voice" or state.get("source") != "vapi_call_ended":
                 return {"success": False, "reason": "Not a completed voice call"}
             
+            # Ensure CRM integration is authenticated
+            if self.crm_integration and not await self.crm_integration.authenticate():
+                logger.error("CRM authentication failed for post-call follow-up")
+                return {"success": False, "reason": "CRM authentication failed"}
+            
             # Get call analysis data
             raw_webhook_data = state.get("raw_webhook_data", {})
             call_analysis = raw_webhook_data.get("call", {}).get("analysis", {})
@@ -661,12 +666,12 @@ Industry-specific considerations:
                 message=message
             )
             
-            # Update contact notes
+            # Update contact notes with standard fields only
             await self.crm_integration.update_contact(
                 contact["customer_id"],
                 {
-                    "ai_agent_notes": f"{contact.get('ai_agent_notes', '')} | AI follow-up SMS: {message[:50]}...",
-                    "last_followup_date": time.strftime("%Y-%m-%d %H:%M:%S")
+                    "tags": contact.get("tags", []) + [f"ai_followup_{time.strftime('%Y%m%d')}"],
+                    "source": f"ai_followup_{time.strftime('%Y-%m-%d')}"
                 }
             )
             

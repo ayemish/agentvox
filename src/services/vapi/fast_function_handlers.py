@@ -601,9 +601,15 @@ class FastVAPIFunctionHandler:
                     return None
                 
                 self._ghl_integration = GHLIntegration(ghl_config)
+                
+                # Authenticate with GHL
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    logger.warning("GHL authentication failed in contact lookup")
+                    return None
             
             # Search for contact by phone
-            contacts = await self._ghl_integration.search_contacts(phone=phone)
+            contacts = await self._ghl_integration.search_contacts({"phone": phone})
             
             if contacts and len(contacts) > 0:
                 contact = contacts[0]  # Take first match

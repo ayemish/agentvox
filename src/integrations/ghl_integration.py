@@ -147,7 +147,10 @@ class GHLIntegration(CRMIntegration):
         """Retrieve contact by ID from GoHighLevel"""
         try:
             session = await self._get_session()
-            headers = {"Authorization": f"Bearer {self.access_token}"}
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
             
             url = f"{self.config.endpoints.base_url}{self.config.endpoints.contacts_endpoint}/{contact_id}"
             
@@ -170,16 +173,29 @@ class GHLIntegration(CRMIntegration):
         """Search contacts in GoHighLevel"""
         try:
             session = await self._get_session()
-            headers = {"Authorization": f"Bearer {self.access_token}"}
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
             
-            # Build query parameters
+            # Build query parameters for GHL search
             params = {}
+            
+            # Add location ID for GHL API access control (required)
+            if self.settings.ghl_location_id:
+                params["locationId"] = self.settings.ghl_location_id
+            
+            # GHL search uses 'query' parameter for general search including phone
+            search_query = []
             if "phone" in search_criteria:
-                params["phone"] = search_criteria["phone"]
+                search_query.append(search_criteria["phone"])
             if "email" in search_criteria:
-                params["email"] = search_criteria["email"]
+                search_query.append(search_criteria["email"])
             if "name" in search_criteria:
-                params["query"] = search_criteria["name"]
+                search_query.append(search_criteria["name"])
+            
+            if search_query:
+                params["query"] = " ".join(search_query)
             
             url = f"{self.config.endpoints.base_url}{self.config.endpoints.contacts_endpoint}"
             
@@ -259,7 +275,10 @@ class GHLIntegration(CRMIntegration):
         """Get available appointment slots from GoHighLevel"""
         try:
             session = await self._get_session()
-            headers = {"Authorization": f"Bearer {self.access_token}"}
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
             
             # Build parameters for availability check
             params = {
