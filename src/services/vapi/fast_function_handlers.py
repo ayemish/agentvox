@@ -422,8 +422,8 @@ class FastVAPIFunctionHandler:
                 
                 ghl_appointment = await self._ghl_integration.create_appointment(appointment_data)
                 
-                if ghl_appointment and ghl_appointment.get("id"):
-                    appointment_id = ghl_appointment["id"]
+                if ghl_appointment and ghl_appointment.get("appointment_id"):
+                    appointment_id = ghl_appointment["appointment_id"]
                     logger.info(f"Successfully created GHL appointment: {appointment_id}")
                     booking_status = "Appointment booked in GHL calendar"
                     return {

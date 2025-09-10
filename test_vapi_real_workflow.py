@@ -92,13 +92,17 @@ class VAPIRealWorkflowTest:
         tomorrow = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
         day_after = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d")
         
-        # Step 1: Create a real lead
+        # Step 1: Create a real lead  
+        # Use a properly formatted phone number
+        phone_suffix = str(test_timestamp)[-4:]  # Last 4 digits
+        test_phone = f"555100{phone_suffix}"  # Format: 5551001234
+        
         lead_result = self.make_vapi_call(
             "create_lead",
             {
                 "first_name": "WorkflowTest",
                 "last_name": "RealCustomer", 
-                "phone": f"555{test_timestamp}"[-10:],  # Ensure 10 digits
+                "phone": test_phone,
                 "email": f"workflow.test.{test_timestamp}@example.com",
                 "issue": "Complete workflow test - kitchen faucet leak",
                 "urgency": "normal"
