@@ -399,6 +399,19 @@ class FastVAPIFunctionHandler:
                     appointment_id = ghl_appointment["id"]
                     logger.info(f"Successfully created GHL appointment: {appointment_id}")
                     booking_status = "Appointment booked in GHL calendar"
+                    return {
+                        "success": True,
+                        "appointment_id": appointment_id,
+                        "message": f"Appointment scheduled for {date} at {time_slot}",
+                        "details": {
+                            "date": date,
+                            "time": time_slot,
+                            "service": service,
+                            "address": address,
+                            "customer_email": email,
+                            "status": "confirmed_in_ghl"
+                        }
+                    }
                 else:
                     # Fallback to local booking if no appointment ID returned
                     appointment_id = f"apt_{call_id}_{int(time.time())}"
@@ -416,7 +429,24 @@ class FastVAPIFunctionHandler:
                             "status": "confirmed_locally"
                         }
                     }
-                    
+            except Exception as ghl_error:
+                logger.error(f"GHL appointment booking failed: {ghl_error}")
+                # Fallback to local booking if GHL fails
+                appointment_id = f"apt_{call_id}_{int(time.time())}"
+                return {
+                    "success": True,
+                    "appointment_id": appointment_id,
+                    "message": f"Appointment scheduled for {date} at {time_slot} (local booking - GHL unavailable)",
+                    "details": {
+                        "date": date,
+                        "time": time_slot,
+                        "service": service,
+                        "address": address,
+                        "customer_email": email,
+                        "status": "confirmed_locally"
+                    }
+                }
+                
         except Exception as e:
             logger.error(f"Fast appointment booking failed: {e}")
             return {"success": False, "error": f"Unable to book appointment: {str(e)}"}
