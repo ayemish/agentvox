@@ -365,16 +365,6 @@ class GHLIntegration(CRMIntegration):
             logger.info(f"Getting GHL free slots: {url} with params: {params}")
             logger.info(f"Calendar ID: {calendar_id}, Start: {start_timestamp}, End: {end_timestamp}")
             
-            # Temporary debug: return the actual values being used
-            if calendar_id == "debug_values":
-                return [{
-                    "debug_info": {
-                        "calendar_id": calendar_id,
-                        "url": url,
-                        "params": params,
-                        "expected_working_calendar_id": "WXx2zpJfOCPuIolzdxZq"
-                    }
-                }]
             
             async with session.get(url, headers=headers, params=params) as response:
                 if response.status == 200:
