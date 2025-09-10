@@ -224,7 +224,7 @@ class GHLIntegration(CRMIntegration):
             headers = {
                 "Authorization": f"Bearer {self.access_token}",
                 "Content-Type": "application/json",
-                "Version": "2021-04-15"  # Use same version as other calendar operations
+                "Version": "2021-07-28"  # Required version for appointments endpoint
             }
             
             # Map appointment data to GHL format
@@ -542,25 +542,13 @@ class GHLIntegration(CRMIntegration):
             except:
                 end_time = start_time  # Fallback
         
-        # Format according to official GHL API docs
+        # Format according to GHL API docs - ONLY required fields
         ghl_data = {
             "calendarId": appointment_data.get("calendar_id") or calendar_id,
             "locationId": location_id,
-            "contactId": appointment_data.get("customer_id"),  # Note: customer_id maps to contactId
-            "startTime": start_time,
-            "title": appointment_data.get("service_type") or "Service Appointment",
-            "appointmentStatus": "confirmed",
-            "ignoreFreeSlotValidation": True,  # Allow booking in available slots
-            "toNotify": True  # Send confirmation notifications
+            "contactId": appointment_data.get("customer_id"),
+            "startTime": start_time
         }
-        
-        # Add end time if available
-        if end_time:
-            ghl_data["endTime"] = end_time
-        
-        # Add notes if available
-        if appointment_data.get("notes"):
-            ghl_data["notes"] = appointment_data.get("notes")
         
         return ghl_data
     
