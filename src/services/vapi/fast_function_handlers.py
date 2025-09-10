@@ -134,24 +134,31 @@ class FastVAPIFunctionHandler:
             
             logger.info(f"GHL contact data: {contact_data}")
             
-            result = await self._ghl_integration.create_contact(contact_data)
-            
-            # Log the actual result for debugging
-            logger.info(f"GHL create_contact result: {result}")
-            
-            if result and result.get("id"):
-                logger.info(f"Successfully created GHL contact: {result.get('id')}")
-                return {
-                    "success": True,
-                    "contact_id": result.get("id"),
-                    "message": f"Lead created successfully for {first_name}"
-                }
-            else:
-                error_msg = f"Failed to create lead in GHL. Result: {result}"
-                logger.error(error_msg)
+            try:
+                result = await self._ghl_integration.create_contact(contact_data)
+                
+                # Log the actual result for debugging
+                logger.info(f"GHL create_contact result: {result}")
+                
+                if result and result.get("id"):
+                    logger.info(f"Successfully created GHL contact: {result.get('id')}")
+                    return {
+                        "success": True,
+                        "contact_id": result.get("id"),
+                        "message": f"Lead created successfully for {first_name}"
+                    }
+                else:
+                    error_msg = f"Failed to create lead in GHL. Result: {result}"
+                    logger.error(error_msg)
+                    return {
+                        "success": False,
+                        "error": error_msg
+                    }
+            except Exception as ghl_error:
+                logger.error(f"GHL create_contact exception: {ghl_error}")
                 return {
                     "success": False,
-                    "error": error_msg
+                    "error": f"GHL create contact failed: {str(ghl_error)}"
                 }
             
         except Exception as e:
