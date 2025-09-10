@@ -520,7 +520,6 @@ class FastVAPIFunctionHandler:
                 if ghl_appointment and ghl_appointment.get("appointment_id"):
                     appointment_id = ghl_appointment["appointment_id"]
                     logger.info(f"Successfully created GHL appointment: {appointment_id}")
-                    booking_status = "Appointment booked in GHL calendar"
                     return {
                         "success": True,
                         "appointment_id": appointment_id,
@@ -535,38 +534,18 @@ class FastVAPIFunctionHandler:
                         }
                     }
                 else:
-                    # Fallback to local booking if no appointment ID returned
-                    appointment_id = f"apt_{call_id}_{int(time.time())}"
-                    logger.warning("GHL appointment creation returned no ID, using local booking")
+                    # No local fallback - fail if GHL doesn't work
+                    logger.error(f"GHL appointment creation failed - no appointment ID returned: {ghl_appointment}")
                     return {
-                        "success": True,
-                        "appointment_id": appointment_id,
-                        "message": f"Appointment scheduled for {date} at {time_slot} (local booking)",
-                        "details": {
-                            "date": date,
-                            "time": time_slot,
-                            "service": service,
-                            "address": address,
-                            "customer_email": email,
-                            "status": "confirmed_locally"
-                        }
+                        "success": False,
+                        "error": "Failed to create appointment in GHL calendar - no appointment ID returned"
                     }
             except Exception as ghl_error:
                 logger.error(f"GHL appointment booking failed: {ghl_error}")
-                # Fallback to local booking if GHL fails
-                appointment_id = f"apt_{call_id}_{int(time.time())}"
+                # No local fallback - fail if GHL fails
                 return {
-                    "success": True,
-                    "appointment_id": appointment_id,
-                    "message": f"Appointment scheduled for {date} at {time_slot} (local booking - GHL unavailable)",
-                    "details": {
-                        "date": date,
-                        "time": time_slot,
-                        "service": service,
-                        "address": address,
-                        "customer_email": email,
-                        "status": "confirmed_locally"
-                    }
+                    "success": False,
+                    "error": f"Failed to create appointment in GHL calendar: {str(ghl_error)}"
                 }
                 
         except Exception as e:
