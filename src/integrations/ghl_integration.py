@@ -90,8 +90,11 @@ class GHLIntegration(CRMIntegration):
             async with session.post(url, json=ghl_data, headers=headers) as response:
                 if response.status in [200, 201]:
                     result = await response.json()
+                    logger.info(f"GHL API Response: {result}")
                     logger.info(f"Created GHL contact: {result.get('id')}")
-                    return self._map_fields_from_ghl(result)
+                    mapped_result = self._map_fields_from_ghl(result)
+                    logger.info(f"Mapped result: {mapped_result}")
+                    return mapped_result
                 else:
                     error_text = await response.text()
                     
@@ -308,18 +311,12 @@ class GHLIntegration(CRMIntegration):
             raise
     
     async def get_available_slots(self, date_range: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """Get available appointment slots from GoHighLevel"""
+        """Get available appointment slots from GoHighLevel using correct API format"""
         try:
             session = await self._get_session()
             headers = {
                 "Authorization": f"Bearer {self.access_token}",
-                "Version": "2021-07-28"  # Required for GHL API
-            }
-            
-            # Build parameters for availability check
-            params = {
-                "startDate": date_range.get("start_date"),
-                "endDate": date_range.get("end_date")
+                "Version": "2021-04-15"  # Correct API version for free-slots endpoint
             }
             
             calendar_id = self.settings.ghl_calendar_id or date_range.get("calendar_id")
@@ -327,17 +324,56 @@ class GHLIntegration(CRMIntegration):
                 logger.warning("No calendar ID configured for GHL availability check")
                 return []
             
-            # Use free-slots endpoint from custom endpoints
-            url = f"{self.config.endpoints.base_url}{self.config.endpoints.custom_endpoints['free_slots'].format(calendar_id=calendar_id)}"
+            # Convert date strings to timestamps (GHL expects milliseconds)
+            from datetime import datetime
+            start_date_str = date_range.get("start_date", "")
+            end_date_str = date_range.get("end_date", "")
+            
+            if start_date_str:
+                start_dt = datetime.strptime(start_date_str, "%Y-%m-%d")
+                start_timestamp = int(start_dt.timestamp() * 1000)
+            else:
+                logger.error("start_date is required for free slots")
+                return []
+                
+            if end_date_str:
+                end_dt = datetime.strptime(end_date_str, "%Y-%m-%d")
+                # Set to end of day (23:59:59)
+                end_dt = end_dt.replace(hour=23, minute=59, second=59)
+                end_timestamp = int(end_dt.timestamp() * 1000)
+            else:
+                # Default to same day end
+                end_dt = start_dt.replace(hour=23, minute=59, second=59)
+                end_timestamp = int(end_dt.timestamp() * 1000)
+            
+            # Build query parameters as required by GHL API
+            params = {
+                "startDate": start_timestamp,
+                "endDate": end_timestamp
+            }
+            
+            # Use correct GHL free-slots endpoint format
+            url = f"{self.config.endpoints.base_url}/calendars/{calendar_id}/free-slots"
+            
+            logger.info(f"Getting GHL free slots: {url} with params: {params}")
             
             async with session.get(url, headers=headers, params=params) as response:
                 if response.status == 200:
                     result = await response.json()
-                    slots = result.get("slots", []) if isinstance(result, dict) else result
-                    return [self._format_time_slot(slot) for slot in slots]
+                    logger.info(f"GHL free-slots response: {result}")
+                    
+                    # GHL returns slots in their format, return as-is for now
+                    if isinstance(result, list):
+                        return result
+                    elif isinstance(result, dict) and "slots" in result:
+                        return result["slots"]
+                    else:
+                        return []
                 else:
                     error_text = await response.text()
-                    logger.error(f"Failed to get GHL availability: {response.status} - {error_text}")
+                    logger.error(f"Failed to get GHL free slots: {response.status} - {error_text}")
+                    logger.error(f"Request URL: {url}")
+                    logger.error(f"Request params: {params}")
                     return []
                     
         except Exception as e:
