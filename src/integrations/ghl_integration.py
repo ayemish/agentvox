@@ -52,8 +52,8 @@ class GHLIntegration(CRMIntegration):
             
             # Try the contacts endpoint - it's more likely to work with location context
             test_url = f"{self.config.endpoints.base_url}/contacts/"
-            if self.settings.ghl_location_id:
-                test_url += f"?locationId={self.settings.ghl_location_id}&limit=1"
+            location_id = self.settings.ghl_location_id or "nzRSWNuVjRpYxyPoZYx6"  # Fallback for restart issue
+            test_url += f"?locationId={location_id}&limit=1"
             
             async with session.get(test_url, headers=headers) as response:
                 if response.status == 200:
@@ -237,7 +237,16 @@ class GHLIntegration(CRMIntegration):
                 else:
                     error_text = await response.text()
                     logger.error(f"Failed to create GHL appointment: {response.status} - {error_text}")
-                    raise Exception(f"GHL create appointment failed: {response.status}")
+                    logger.error(f"Request data was: {ghl_data}")
+                    logger.error(f"Request URL was: {url}")
+                    
+                    # Handle specific error cases
+                    if response.status == 403:
+                        raise Exception(f"GHL calendar permission denied - check API token scopes and calendar access")
+                    elif response.status == 404:
+                        raise Exception(f"GHL calendar not found - check calendar ID: {ghl_data.get('calendarId')}")
+                    else:
+                        raise Exception(f"GHL create appointment failed: {response.status} - {error_text}")
                     
         except Exception as e:
             logger.error(f"Error creating GHL appointment: {e}")
@@ -269,6 +278,33 @@ class GHLIntegration(CRMIntegration):
                     
         except Exception as e:
             logger.error(f"Error updating GHL appointment {appointment_id}: {e}")
+            raise
+    
+    async def cancel_appointment(self, appointment_id: str, notes: str = "") -> Dict[str, Any]:
+        """Cancel/delete appointment in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            # Use the delete event endpoint
+            url = f"{self.config.endpoints.base_url}/calendars/events/{appointment_id}"
+            
+            async with session.delete(url, headers=headers) as response:
+                if response.status in [200, 201]:
+                    result = await response.json()
+                    logger.info(f"Cancelled GHL appointment: {appointment_id}")
+                    return result
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to cancel GHL appointment: {response.status} - {error_text}")
+                    raise Exception(f"GHL cancel appointment failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error cancelling GHL appointment {appointment_id}: {e}")
             raise
     
     async def get_available_slots(self, date_range: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -366,16 +402,42 @@ class GHLIntegration(CRMIntegration):
         return data
     
     def _map_appointment_to_ghl(self, appointment_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Map appointment data to GHL format - Based on API docs"""
+        """Map appointment data to GHL format - Based on official API docs"""
+        # Hardcode location ID for now since app needs restart to pick up env var changes
+        location_id = self.settings.ghl_location_id or "nzRSWNuVjRpYxyPoZYx6"
+        calendar_id = self.settings.ghl_calendar_id or "WXx2zpJfOCPuIolzdxZq"
+        
+        # Parse start time and generate end time (1 hour later by default)
+        start_time = appointment_data.get("scheduled_time")
+        end_time = appointment_data.get("end_time")
+        
+        if start_time and not end_time:
+            # Generate end time (1 hour after start time)
+            from datetime import datetime, timedelta
+            try:
+                if 'T' in start_time:
+                    start_dt = datetime.fromisoformat(start_time.replace('Z', '+00:00'))
+                else:
+                    start_dt = datetime.fromisoformat(start_time)
+                end_dt = start_dt + timedelta(hours=1)
+                end_time = end_dt.isoformat()
+            except:
+                end_time = start_time  # Fallback
+        
+        # Format according to official GHL docs - only required fields
         ghl_data = {
-            "calendarId": appointment_data.get("calendar_id") or self.settings.ghl_calendar_id,
+            "calendarId": appointment_data.get("calendar_id") or calendar_id,
+            "locationId": location_id,
             "contactId": appointment_data.get("customer_id"),
-            "startTime": appointment_data.get("scheduled_time"),
-            "endTime": appointment_data.get("end_time"),
-            "title": appointment_data.get("service_type", "Service Appointment"),
-            "appointmentStatus": "confirmed",
-            "notes": appointment_data.get("notes", "")
+            "startTime": start_time
         }
+        
+        # Add optional fields for better appointment details
+        if appointment_data.get("service_type"):
+            ghl_data["title"] = appointment_data.get("service_type")
+        
+        if end_time:
+            ghl_data["endTime"] = end_time
         
         return ghl_data
     

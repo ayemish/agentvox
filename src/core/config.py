@@ -44,8 +44,8 @@ class Settings(BaseSettings):
     
     # GoHighLevel Configuration
     ghl_api_key: Optional[str] = Field(None, alias="GHL_PIT_TOKEN", description="GoHighLevel API key")
-    ghl_location_id: Optional[str] = Field(None, description="GoHighLevel location ID")
-    ghl_calendar_id: Optional[str] = Field(None, description="GoHighLevel calendar ID")
+    ghl_location_id: Optional[str] = Field(None, alias="GHL_LOCATION_ID", description="GoHighLevel location ID")
+    ghl_calendar_id: Optional[str] = Field(None, alias="GHL_CALENDAR_ID", description="GoHighLevel calendar ID")
     ghl_webhook_secret: Optional[str] = Field(None, description="GoHighLevel webhook secret")
     ghl_base_url: str = Field("https://services.leadconnectorhq.com", description="GHL base URL")
     ghl_environment: Optional[str] = Field(None, description="GHL environment label")
