@@ -590,9 +590,9 @@ class FastVAPIFunctionHandler:
             try:
                 # Combine date and time for GHL format
                 date_time_str = f"{new_date} {new_time}"
-                # Convert to ISO format that GHL expects
+                # Convert to ISO format that GHL expects with timezone
                 parsed_dt = datetime.strptime(date_time_str, "%Y-%m-%d %I:%M %p")
-                new_datetime = parsed_dt.isoformat()
+                new_datetime = parsed_dt.strftime("%Y-%m-%dT%H:%M:%S-04:00")  # Add timezone like successful curl
             except Exception as dt_error:
                 logger.warning(f"Date parsing failed: {dt_error}, using raw format")
                 new_datetime = f"{new_date}T{new_time}"
