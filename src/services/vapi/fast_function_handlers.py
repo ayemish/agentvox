@@ -616,17 +616,11 @@ class FastVAPIFunctionHandler:
                 logger.warning(f"Date parsing failed: {dt_error}, using raw format")
                 new_datetime = f"{new_date}T{new_time}"
             
-            # Reschedule appointment in GHL using update appointment API
-            appointment_data = {
-                "customer_id": parameters.get("contact_id", ""),
-                "calendar_id": parameters.get("calendar_id", ""),
-                "scheduled_time": new_datetime,
-                "service_type": f"Rescheduled: {reason}",
-                "notes": f"Rescheduled via voice call {call_id}. Reason: {reason}"
-            }
-            
-            rescheduled_appointment = await self._ghl_integration.update_appointment(
-                appointment_id, appointment_data
+            # Reschedule appointment in GHL
+            rescheduled_appointment = await self._ghl_integration.reschedule_appointment(
+                appointment_id=appointment_id,
+                new_datetime=new_datetime,
+                reason=f"Rescheduled via voice call {call_id}. Reason: {reason}"
             )
             
             if rescheduled_appointment:
