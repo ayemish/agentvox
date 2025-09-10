@@ -128,7 +128,7 @@
       }
     }
   ],
-  "serverUrl": "https://your-domain.com/webhooks/vapi/function-call",
+  "serverUrl": "https://voice-agent-platform-production.up.railway.app/webhooks/vapi/function-call",
   "serverUrlSecret": "your-webhook-secret-key",
   "endCallMessage": "Thank you for calling Tennessee Standard Plumbing. We'll see you at your scheduled appointment, or if this was an emergency, our technician should be there shortly. Have a great day!",
   "voicemailMessage": "Hi, you've reached Tennessee Standard Plumbing. For plumbing emergencies, please call our emergency line at (865) 555-PIPE. Otherwise, please leave your name, number, and details about your plumbing needs, and we'll call you back during business hours.",

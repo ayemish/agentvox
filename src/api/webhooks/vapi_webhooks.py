@@ -72,14 +72,23 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
         # Let's log the entire webhook data to see what VAPI is actually sending
         logger.info(f"VAPI webhook received - full data: {webhook_data}")
         
-        # VAPI sends tool calls in message.toolCallList according to official docs
+        # VAPI sends tool calls in different formats - check all possibilities
         message = webhook_data.get("message", {})
-        tool_calls = message.get("toolCallList", [])
+        tool_calls = []
         
-        # Also check at root level (some VAPI versions send it here)
-        if not tool_calls:
-            tool_calls = webhook_data.get("toolCallList", [])
-            
+        # Check multiple possible locations for tool calls
+        possible_locations = [
+            message.get("toolCalls", []),           # Most common format
+            message.get("toolCallList", []),        # Alternative format
+            webhook_data.get("toolCalls", []),      # Root level
+            webhook_data.get("toolCallList", []),   # Root level alternative
+        ]
+        
+        for location in possible_locations:
+            if location:
+                tool_calls = location
+                break
+                
         # Also check for toolWithToolCallList format
         if not tool_calls and "toolWithToolCallList" in webhook_data:
             tool_with_calls = webhook_data.get("toolWithToolCallList", [])
@@ -120,10 +129,23 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
         # Handle multiple tool calls (VAPI can send multiple)
         results = []
         for tool_call in tool_calls:
-            # According to VAPI docs, tool call has id, name, and arguments at root level
-            tool_call_id = tool_call.get("id")
-            function_name = tool_call.get("name")
-            arguments = tool_call.get("arguments", {})
+            # VAPI can send tool calls in different formats - handle both
+            function_name = None
+            arguments = {}
+            tool_call_id = tool_call.get("id", "unknown")
+            
+            # Format 1: tool_call has "function" object with "name" and "arguments"
+            if "function" in tool_call:
+                function_data = tool_call.get("function", {})
+                function_name = function_data.get("name")
+                arguments = function_data.get("arguments", {})
+            
+            # Format 2: tool_call has "name" and "arguments" at root level
+            elif "name" in tool_call:
+                function_name = tool_call.get("name")
+                arguments = tool_call.get("arguments", {})
+            
+            # Parse arguments - could be string or dict
             if isinstance(arguments, str):
                 import json
                 try:
