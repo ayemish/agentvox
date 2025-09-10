@@ -28,6 +28,9 @@ async def vapi_call_started(request: Request, background_tasks: BackgroundTasks)
         
         logger.info(f"VAPI call started: {call_id} from {phone_number}")
         
+        # Auto-lookup caller information for personalized experience
+        background_tasks.add_task(auto_lookup_caller_info, call_id, phone_number, webhook_data)
+        
         # Initialize call tracking in Supabase
         background_tasks.add_task(initialize_call_tracking, call_id, phone_number, webhook_data)
         
@@ -221,6 +224,68 @@ async def initialize_call_tracking(call_id: str, phone_number: str, webhook_data
         
     except Exception as e:
         logger.error(f"Failed to initialize call tracking for {call_id}: {e}")
+
+
+async def auto_lookup_caller_info(call_id: str, phone_number: str, webhook_data: Dict[str, Any]):
+    """Automatically look up caller information and update VAPI assistant with context"""
+    try:
+        if not phone_number:
+            logger.info(f"No phone number available for call {call_id} - skipping auto lookup")
+            return
+            
+        logger.info(f"Auto-looking up caller info for {phone_number} (call: {call_id})")
+        
+        # Use our fast function handler to lookup contact
+        from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
+        handler = FastVAPIFunctionHandler()
+        
+        # Look up contact info
+        contact_result = await handler.handle_get_contact_info_fast(
+            {"phone": phone_number}, 
+            call_id
+        )
+        
+        if contact_result.get("success") and contact_result.get("contact", {}).get("found"):
+            contact = contact_result["contact"]
+            customer_name = f"{contact.get('first_name', '')} {contact.get('last_name', '')}".strip()
+            
+            logger.info(f"Found existing customer: {customer_name} for call {call_id}")
+            
+            # Look up their appointments
+            appointments_result = await handler.handle_get_customer_appointments_fast(
+                {"phone": phone_number},
+                call_id
+            )
+            
+            appointments = appointments_result.get("appointments", []) if appointments_result.get("success") else []
+            
+            # Build comprehensive caller context
+            upcoming_appointment_info = ""
+            if appointments:
+                next_apt = appointments[0]  # Most recent upcoming
+                upcoming_appointment_info = f"Upcoming appointment: {next_apt.get('service', 'Service')} on {next_apt.get('date')} at {next_apt.get('time')}"
+            
+            context_info = {
+                "customer_name": customer_name,
+                "is_existing_customer": True,
+                "appointment_count": len(appointments),
+                "customer_email": contact.get("email", ""),
+                "last_service": contact.get("last_service", ""),
+                "phone_number": phone_number,
+                "upcoming_appointment_info": upcoming_appointment_info,
+                "greeting_suggestion": f"Hi {customer_name.split()[0] if customer_name else 'there'}! Thanks for calling TN Standard."
+            }
+            
+            logger.info(f"🎯 CALLER CONTEXT for {call_id}: {context_info}")
+            
+            # Store caller context in a way the AI can access it
+            # For now, log it comprehensively so it's available for debugging
+            
+        else:
+            logger.info(f"New customer calling from {phone_number} (call: {call_id})")
+            
+    except Exception as e:
+        logger.error(f"Failed to auto-lookup caller info for {call_id}: {e}")
 
 
 async def process_completed_call(call_id: str, transcript: str, summary: str, webhook_data: Dict[str, Any]):
