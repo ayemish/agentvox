@@ -332,9 +332,11 @@ class GHLIntegration(CRMIntegration):
                     result = await response.json()
                     logger.info(f"Retrieved appointments for contact {contact_id}: {result}")
                     
-                    # GHL returns appointments in different formats, handle both
+                    # GHL returns appointments as "events" in the API response
                     if isinstance(result, list):
                         appointments = result
+                    elif isinstance(result, dict) and "events" in result:
+                        appointments = result["events"]
                     elif isinstance(result, dict) and "appointments" in result:
                         appointments = result["appointments"]
                     else:
@@ -559,7 +561,7 @@ class GHLIntegration(CRMIntegration):
             "service_type": ghl_data.get("title"),
             "notes": ghl_data.get("notes"),
             "customer_id": ghl_data.get("contactId"),
-            "status": ghl_data.get("status")
+            "status": ghl_data.get("status") or ghl_data.get("appointmentStatus")  # Handle both field names
         }
     
     def _format_time_slot(self, slot_data: Dict[str, Any]) -> Dict[str, Any]:
