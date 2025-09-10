@@ -290,6 +290,8 @@ class FastVAPIFunctionHandler:
             settings = get_settings()
             calendar_id = settings.ghl_calendar_id
             
+            logger.info(f"GHL Calendar ID from settings: {calendar_id}")
+            
             if not calendar_id:
                 return {"success": False, "error": "GHL calendar ID not configured"}
             

@@ -320,6 +320,8 @@ class GHLIntegration(CRMIntegration):
             }
             
             calendar_id = self.settings.ghl_calendar_id or date_range.get("calendar_id")
+            logger.info(f"Using calendar ID: {calendar_id} (from settings: {self.settings.ghl_calendar_id})")
+            
             if not calendar_id:
                 logger.warning("No calendar ID configured for GHL availability check")
                 return []
