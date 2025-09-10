@@ -119,8 +119,10 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
             return {"status": "received", "message": f"{message_type} processed"}
         
         if not tool_calls:
-            logger.error(f"No tool calls found in webhook data: {webhook_data}")
-            return {"error": "No tool calls found"}
+            logger.warning(f"No tool calls found in webhook data - this may be a status update")
+            logger.debug(f"Full webhook data: {webhook_data}")
+            # Return empty results array for non-function-call messages
+            return {"results": []}
         
         # Import fast function handlers for real-time voice calls
         from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
@@ -166,16 +168,20 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
                 # Successful function call - return the actual data as a single-line string
                 response_data = {k: v for k, v in result.items() if k != "success"}
                 # VAPI requires result to be a string, not an object
-                result_string = json.dumps(response_data) if response_data else "Success"
+                # Ensure no line breaks in the JSON string (VAPI requirement)
+                result_string = json.dumps(response_data, separators=(',', ':')) if response_data else "Success"
                 tool_result = {
                     "toolCallId": tool_call_id,
                     "result": result_string
                 }
             else:
-                # Failed function call - return error
+                # Failed function call - return error as single-line string
+                error_message = result.get("error", "Function failed")
+                # Ensure error message is a single line (remove any line breaks)
+                error_message = error_message.replace('\n', ' ').replace('\r', ' ')
                 tool_result = {
                     "toolCallId": tool_call_id, 
-                    "error": result.get("error", "Function failed")
+                    "error": error_message
                 }
             results.append(tool_result)
         
@@ -185,7 +191,8 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
         
     except Exception as e:
         logger.error(f"VAPI function call webhook failed: {e}")
-        return {"error": f"Webhook processing failed: {str(e)}"}
+        # Return error in VAPI format - still return HTTP 200 with error message
+        return {"results": [{"toolCallId": "unknown", "error": f"Webhook processing failed: {str(e)}"}]}
 
 
 # Background task functions
