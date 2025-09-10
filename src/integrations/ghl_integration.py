@@ -316,8 +316,13 @@ class GHLIntegration(CRMIntegration):
             session = await self._get_session()
             headers = {
                 "Authorization": f"Bearer {self.access_token}",
+                "Accept": "application/json", 
                 "Version": "2021-04-15"  # Correct API version for free-slots endpoint
             }
+            
+            # Debug log the exact authorization header being used
+            logger.info(f"Authorization header: {headers['Authorization']}")
+            logger.info(f"Access token: {self.access_token[:15]}...")
             
             calendar_id = self.settings.ghl_calendar_id or date_range.get("calendar_id")
             logger.info(f"Using calendar ID: {calendar_id} (from settings: {self.settings.ghl_calendar_id})")
