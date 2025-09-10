@@ -211,6 +211,9 @@ class FastVAPIFunctionHandler:
                         "success": False,
                         "error": "Failed to create contact in GHL"
                     }
+            except Exception as ghl_error:
+                logger.error(f"GHL contact creation failed: {ghl_error}")
+                return {"success": False, "error": f"Unable to create contact: {str(ghl_error)}"}
                     
         except Exception as e:
             logger.error(f"Fast contact creation failed: {e}")
