@@ -23,6 +23,7 @@ class FastVAPIFunctionHandler:
             "create_contact": self.handle_create_contact_fast,  # VAPI uses this
             "check_availability": self.handle_check_availability_fast,
             "get_free_slots": self.handle_get_free_slots_fast,  # VAPI uses this
+            "get_customer_appointments": self.handle_get_customer_appointments_fast,
             "book_appointment": self.handle_book_appointment_fast,
             "reschedule_appointment": self.handle_reschedule_appointment_fast,
             "cancel_appointment": self.handle_cancel_appointment_fast,
@@ -38,6 +39,100 @@ class FastVAPIFunctionHandler:
         else:
             logger.warning(f"Unknown VAPI function: {function_name}")
             return {"success": False, "error": f"Unknown function: {function_name}"}
+    
+    async def handle_get_customer_appointments_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
+        """Find customer's existing appointments by phone number"""
+        try:
+            phone = parameters.get("phone", "")
+            
+            if not phone:
+                return {"success": False, "error": "Phone number is required to find appointments"}
+            
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl", "tennessee_standard")
+                self._ghl_integration = GHLIntegration(ghl_config)
+                
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    return {"success": False, "error": "Unable to connect to GHL for appointment search"}
+            
+            logger.info(f"FAST: Searching appointments for phone {phone} - Call: {call_id}")
+            
+            # First, find the contact by phone
+            contact_data = await self._lookup_contact_by_phone(phone)
+            
+            if not contact_data or not contact_data.get("ghl_contact_id"):
+                return {
+                    "success": True,
+                    "appointments": [],
+                    "message": "No appointments found - customer not in system"
+                }
+            
+            contact_id = contact_data["ghl_contact_id"]
+            logger.info(f"Found contact ID: {contact_id} for phone: {phone}")
+            
+            # Get appointments for this contact using GHL API
+            appointments = await self._ghl_integration.get_contact_appointments(contact_id)
+            
+            if appointments:
+                # Filter for upcoming appointments only
+                from datetime import datetime
+                now = datetime.now()
+                upcoming_appointments = []
+                
+                for apt in appointments:
+                    apt_date = apt.get("scheduled_time", "")
+                    if apt_date:
+                        try:
+                            # Parse appointment date
+                            if "T" in apt_date:
+                                apt_datetime = datetime.fromisoformat(apt_date.replace('Z', '+00:00'))
+                            else:
+                                apt_datetime = datetime.fromisoformat(apt_date)
+                            
+                            # Only include future appointments
+                            if apt_datetime > now:
+                                upcoming_appointments.append({
+                                    "appointment_id": apt.get("appointment_id"),
+                                    "date": apt_datetime.strftime("%Y-%m-%d"),
+                                    "time": apt_datetime.strftime("%I:%M %p"),
+                                    "service": apt.get("service_type", "Service"),
+                                    "status": apt.get("status", "scheduled")
+                                })
+                        except Exception as e:
+                            logger.warning(f"Could not parse appointment date {apt_date}: {e}")
+                            continue
+                
+                if upcoming_appointments:
+                    logger.info(f"Found {len(upcoming_appointments)} upcoming appointments for {phone}")
+                    return {
+                        "success": True,
+                        "appointments": upcoming_appointments,
+                        "customer_name": f"{contact_data.get('first_name', '')} {contact_data.get('last_name', '')}".strip(),
+                        "message": f"Found {len(upcoming_appointments)} upcoming appointment(s)"
+                    }
+                else:
+                    return {
+                        "success": True,
+                        "appointments": [],
+                        "customer_name": f"{contact_data.get('first_name', '')} {contact_data.get('last_name', '')}".strip(),
+                        "message": "No upcoming appointments found"
+                    }
+            else:
+                return {
+                    "success": True,
+                    "appointments": [],
+                    "customer_name": f"{contact_data.get('first_name', '')} {contact_data.get('last_name', '')}".strip(),
+                    "message": "No appointments found for this customer"
+                }
+                
+        except Exception as e:
+            logger.error(f"Fast customer appointments search failed: {e}")
+            return {"success": False, "error": f"Unable to search appointments: {str(e)}"}
     
     async def handle_get_contact_info_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
         """Fast contact lookup by phone number using real CRM data"""

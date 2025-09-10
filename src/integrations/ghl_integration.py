@@ -235,8 +235,11 @@ class GHLIntegration(CRMIntegration):
             async with session.post(url, json=ghl_data, headers=headers) as response:
                 if response.status in [200, 201]:
                     result = await response.json()
-                    logger.info(f"Created GHL appointment: {result.get('id')}")
-                    return self._map_appointment_from_ghl(result)
+                    logger.info(f"GHL create appointment RAW response: {result}")
+                    logger.info(f"GHL appointment ID from response: {result.get('id')}")
+                    mapped_result = self._map_appointment_from_ghl(result)
+                    logger.info(f"Mapped appointment result: {mapped_result}")
+                    return mapped_result
                 else:
                     error_text = await response.text()
                     logger.error(f"Failed to create GHL appointment: {response.status} - {error_text}")
@@ -310,6 +313,43 @@ class GHLIntegration(CRMIntegration):
         except Exception as e:
             logger.error(f"Error cancelling GHL appointment {appointment_id}: {e}")
             raise
+    
+    async def get_contact_appointments(self, contact_id: str) -> List[Dict[str, Any]]:
+        """Get appointments for a specific contact using GHL API"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Required for GHL API
+            }
+            
+            # Use the correct GHL API endpoint for contact appointments
+            url = f"{self.config.endpoints.base_url}/contacts/{contact_id}/appointments"
+            
+            async with session.get(url, headers=headers) as response:
+                if response.status == 200:
+                    result = await response.json()
+                    logger.info(f"Retrieved appointments for contact {contact_id}: {result}")
+                    
+                    # GHL returns appointments in different formats, handle both
+                    if isinstance(result, list):
+                        appointments = result
+                    elif isinstance(result, dict) and "appointments" in result:
+                        appointments = result["appointments"]
+                    else:
+                        appointments = []
+                    
+                    logger.info(f"Found {len(appointments)} appointments for contact: {contact_id}")
+                    return [self._map_appointment_from_ghl(apt) for apt in appointments]
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to get contact appointments: {response.status} - {error_text}")
+                    return []
+                    
+        except Exception as e:
+            logger.error(f"Error getting contact appointments {contact_id}: {e}")
+            return []
     
     async def get_available_slots(self, date_range: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Get available appointment slots from GoHighLevel using correct API format"""
