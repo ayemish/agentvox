@@ -304,15 +304,18 @@ class GHLIntegration(CRMIntegration):
             url = f"{self.config.endpoints.base_url}/calendars/events/{appointment_id}"
             
             # Based on API docs, DELETE requests may need an empty body
-            async with session.delete(url, json={}, headers=headers) as response:
-                if response.status in [200, 201]:
-                    result = await response.json()
-                    logger.info(f"Cancelled GHL appointment: {appointment_id}")
-                    return result
-                else:
-                    error_text = await response.text()
-                    logger.error(f"Failed to cancel GHL appointment: {response.status} - {error_text}")
-                    raise Exception(f"GHL cancel appointment failed: {response.status}")
+            # Add timeout to prevent hanging
+            import asyncio
+            async with asyncio.timeout(10):  # 10 second timeout
+                async with session.delete(url, json={}, headers=headers) as response:
+                    if response.status in [200, 201]:
+                        result = await response.json()
+                        logger.info(f"Cancelled GHL appointment: {appointment_id}")
+                        return result
+                    else:
+                        error_text = await response.text()
+                        logger.error(f"Failed to cancel GHL appointment: {response.status} - {error_text}")
+                        raise Exception(f"GHL cancel appointment failed: {response.status}")
                     
         except Exception as e:
             logger.error(f"Error cancelling GHL appointment {appointment_id}: {e}")
