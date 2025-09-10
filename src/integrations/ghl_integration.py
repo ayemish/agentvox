@@ -485,26 +485,29 @@ class GHLIntegration(CRMIntegration):
         """Map GHL data back to our standard format"""
         data = {}
         
-        # Map direct GHL fields first
-        data["id"] = ghl_data.get("id")  # Use "id" instead of customer_id for contact ID
-        data["phone"] = ghl_data.get("phone")
-        data["email"] = ghl_data.get("email") 
-        data["firstName"] = ghl_data.get("firstName")
-        data["lastName"] = ghl_data.get("lastName")
-        data["name"] = ghl_data.get("name")
+        # Handle nested contact structure - GHL API returns contact data under "contact" key
+        contact_data = ghl_data.get("contact", ghl_data)  # Use nested contact or fall back to root
+        
+        # Map direct GHL fields first  
+        data["id"] = contact_data.get("id")  # Use "id" instead of customer_id for contact ID
+        data["phone"] = contact_data.get("phone")
+        data["email"] = contact_data.get("email") 
+        data["firstName"] = contact_data.get("firstName")
+        data["lastName"] = contact_data.get("lastName")
+        data["name"] = contact_data.get("name") or f"{contact_data.get('firstName', '')} {contact_data.get('lastName', '')}".strip()
         
         # Legacy format for backward compatibility
         field_mapping = self.config.field_mapping
         if not data["id"]:
-            data["customer_id"] = ghl_data.get(field_mapping.customer_id)
+            data["customer_id"] = contact_data.get(field_mapping.customer_id)
         if not data["phone"]:
-            data["phone_number"] = ghl_data.get(field_mapping.phone_number)
+            data["phone_number"] = contact_data.get(field_mapping.phone_number)
         if not data["email"]:
-            data["email"] = ghl_data.get(field_mapping.email)
+            data["email"] = contact_data.get(field_mapping.email)
         if not data["firstName"]:
-            data["first_name"] = ghl_data.get(field_mapping.first_name)
+            data["first_name"] = contact_data.get(field_mapping.first_name)
         if not data["lastName"]:
-            data["last_name"] = ghl_data.get(field_mapping.last_name)
+            data["last_name"] = contact_data.get(field_mapping.last_name)
         
         # Map custom fields back
         for our_field, ghl_field in field_mapping.custom_fields.items():
