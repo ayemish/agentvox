@@ -66,6 +66,7 @@ async def vapi_call_ended(request: Request, background_tasks: BackgroundTasks):
 @router.post("/function-call")
 async def vapi_function_call(request: Request, background_tasks: BackgroundTasks):
     """Handle VAPI function calls - real-time CRM operations during call"""
+    import json
     try:
         webhook_data = await request.json()
         
@@ -149,7 +150,6 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
             
             # Parse arguments - could be string or dict
             if isinstance(arguments, str):
-                import json
                 try:
                     arguments = json.loads(arguments)
                 except json.JSONDecodeError:
