@@ -90,10 +90,11 @@ class GHLIntegration(CRMIntegration):
             async with session.post(url, json=ghl_data, headers=headers) as response:
                 if response.status in [200, 201]:
                     result = await response.json()
-                    logger.info(f"GHL API Response: {result}")
-                    logger.info(f"Created GHL contact: {result.get('id')}")
+                    logger.info(f"GHL create contact RAW response: {result}")
+                    logger.info(f"Response keys available: {list(result.keys()) if isinstance(result, dict) else 'Not a dict'}")
+                    logger.info(f"Contact ID from response: {result.get('id')}")
                     mapped_result = self._map_fields_from_ghl(result)
-                    logger.info(f"Mapped result: {mapped_result}")
+                    logger.info(f"Mapped contact result: {mapped_result}")
                     return mapped_result
                 else:
                     error_text = await response.text()
