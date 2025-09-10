@@ -350,24 +350,24 @@ class GHLIntegration(CRMIntegration):
         
         field_mapping = self.config.field_mapping
         
-        # Handle both formats - mapped fields and direct GHL format
-        if "phone_number" in data:
-            ghl_data[field_mapping.phone_number] = data["phone_number"]
-        elif "phone" in data:
+        # Prioritize direct GHL format first, then fall back to mapped fields
+        if "firstName" in data:
+            ghl_data["firstName"] = data["firstName"]
+        elif "first_name" in data:
+            ghl_data[field_mapping.first_name] = data["first_name"]
+            
+        if "lastName" in data:
+            ghl_data["lastName"] = data["lastName"]
+        elif "last_name" in data:
+            ghl_data[field_mapping.last_name] = data["last_name"]
+            
+        if "phone" in data:
             ghl_data["phone"] = data["phone"]
+        elif "phone_number" in data:
+            ghl_data[field_mapping.phone_number] = data["phone_number"]
             
         if "email" in data:
-            ghl_data[field_mapping.email] = data["email"]
-            
-        if "first_name" in data:
-            ghl_data[field_mapping.first_name] = data["first_name"]
-        elif "firstName" in data:
-            ghl_data["firstName"] = data["firstName"]
-            
-        if "last_name" in data:
-            ghl_data[field_mapping.last_name] = data["last_name"]
-        elif "lastName" in data:
-            ghl_data["lastName"] = data["lastName"]
+            ghl_data["email"] = data["email"]
         
         # Pass through direct GHL format fields
         ghl_format_fields = ["name", "source", "tags", "customFields", "companyName", "address1", "city", "state", "postalCode"]
@@ -386,13 +386,26 @@ class GHLIntegration(CRMIntegration):
         """Map GHL data back to our standard format"""
         data = {}
         
-        field_mapping = self.config.field_mapping
+        # Map direct GHL fields first
+        data["id"] = ghl_data.get("id")  # Use "id" instead of customer_id for contact ID
+        data["phone"] = ghl_data.get("phone")
+        data["email"] = ghl_data.get("email") 
+        data["firstName"] = ghl_data.get("firstName")
+        data["lastName"] = ghl_data.get("lastName")
+        data["name"] = ghl_data.get("name")
         
-        data["customer_id"] = ghl_data.get(field_mapping.customer_id)
-        data["phone_number"] = ghl_data.get(field_mapping.phone_number)
-        data["email"] = ghl_data.get(field_mapping.email)
-        data["first_name"] = ghl_data.get(field_mapping.first_name)
-        data["last_name"] = ghl_data.get(field_mapping.last_name)
+        # Legacy format for backward compatibility
+        field_mapping = self.config.field_mapping
+        if not data["id"]:
+            data["customer_id"] = ghl_data.get(field_mapping.customer_id)
+        if not data["phone"]:
+            data["phone_number"] = ghl_data.get(field_mapping.phone_number)
+        if not data["email"]:
+            data["email"] = ghl_data.get(field_mapping.email)
+        if not data["firstName"]:
+            data["first_name"] = ghl_data.get(field_mapping.first_name)
+        if not data["lastName"]:
+            data["last_name"] = ghl_data.get(field_mapping.last_name)
         
         # Map custom fields back
         for our_field, ghl_field in field_mapping.custom_fields.items():

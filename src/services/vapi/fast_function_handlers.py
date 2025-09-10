@@ -118,7 +118,7 @@ class FastVAPIFunctionHandler:
             logger.info(f"FAST: Creating GHL lead - {first_name} {last_name} ({phone}) - Call: {call_id}")
             logger.info(f"FAST: Lead creation v2.1 - detailed error handling enabled")
             
-            # Create contact in GHL using minimal required format to avoid validation errors
+            # Create contact in GHL using exact API format from documentation
             contact_data = {
                 "firstName": first_name,
                 "lastName": last_name, 
