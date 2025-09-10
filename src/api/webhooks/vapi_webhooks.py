@@ -325,11 +325,17 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         logger.info(f"Processing end-of-call-report for call {call_id}")
         
         # Extract key data from the end-of-call-report 
-        # For end-of-call-report, data is at the root level, not in message
-        transcript = webhook_data.get("transcript", "")
-        summary = webhook_data.get("summary", "")
-        analysis = webhook_data.get("analysis", {})
+        # Data can be at root level OR in message section - check both
+        message = webhook_data.get("message", {})
+        
+        transcript = message.get("transcript") or webhook_data.get("transcript", "")
+        summary = message.get("summary") or webhook_data.get("summary", "")
+        analysis = message.get("analysis", {}) or webhook_data.get("analysis", {})
         structured_data = analysis.get("structuredData", {})
+        
+        # Also try to get call ID from the data itself
+        if call_id == "unknown":
+            call_id = message.get("call", {}).get("id") or webhook_data.get("call", {}).get("id", call_id)
         
         # Extract customer information
         customer_info = structured_data.get("customer", {})

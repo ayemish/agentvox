@@ -320,6 +320,38 @@ class GHLIntegration(CRMIntegration):
         except Exception as e:
             logger.error(f"Error cancelling GHL appointment {appointment_id}: {e}")
             raise
+
+    async def create_contact_note(self, contact_id: str, note_body: str) -> Dict[str, Any]:
+        """Create a note for a contact in GoHighLevel"""
+        try:
+            session = await self._get_session()
+            headers = {
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "Version": "2021-07-28"  # Version per GHL docs
+            }
+            
+            note_data = {
+                "body": note_body
+            }
+            
+            url = f"{self.config.endpoints.base_url}/contacts/{contact_id}/notes"
+            
+            logger.info(f"Creating note for contact {contact_id}")
+            
+            async with session.post(url, json=note_data, headers=headers) as response:
+                if response.status in [200, 201]:
+                    result = await response.json()
+                    logger.info(f"Successfully created note for contact {contact_id}")
+                    return result
+                else:
+                    error_text = await response.text()
+                    logger.error(f"Failed to create GHL note: {response.status} - {error_text}")
+                    raise Exception(f"GHL create note failed: {response.status}")
+                    
+        except Exception as e:
+            logger.error(f"Error creating GHL note for contact {contact_id}: {e}")
+            raise
     
     async def get_contact_appointments(self, contact_id: str) -> List[Dict[str, Any]]:
         """Get appointments for a specific contact using GHL API"""

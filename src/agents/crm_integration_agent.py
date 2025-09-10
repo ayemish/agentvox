@@ -720,23 +720,23 @@ FULL TRANSCRIPT:
 
 """
             
-            # Get existing notes to append to
-            existing_contact = await self.crm_integration.get_contact(contact["customer_id"])
-            existing_notes = existing_contact.get("notes", "") if existing_contact else ""
-            
-            # Combine notes (new call at top)
-            updated_notes = call_notes + existing_notes
-            
-            # Update contact with call transcript and notes
-            result = await self.crm_integration.update_contact(
+            # Create a separate note entry using GHL notes API
+            result = await self.crm_integration.create_contact_note(
                 contact["customer_id"],
-                {
-                    "notes": updated_notes,
-                    "last_call_date": call_date,
-                    "last_call_summary": summary[:200],  # First 200 chars for quick reference
-                    "total_calls": existing_contact.get("total_calls", 0) + 1 if existing_contact else 1
-                }
+                call_notes
             )
+            
+            # Also update contact with basic call info
+            try:
+                await self.crm_integration.update_contact(
+                    contact["customer_id"],
+                    {
+                        "last_call_date": call_date,
+                        "last_call_summary": summary[:200] if summary else "Voice call completed"
+                    }
+                )
+            except Exception as update_error:
+                logger.warning(f"Could not update contact metadata: {update_error}")
             
             logger.info(f"Added call transcript to GHL notes for contact {contact['customer_id']}")
             logger.info(f"Transcript length: {len(transcript)} chars, Summary length: {len(summary)} chars")
