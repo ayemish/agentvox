@@ -136,7 +136,10 @@ class FastVAPIFunctionHandler:
             
             result = await self._ghl_integration.create_contact(contact_data)
             
-            if result.get("id"):
+            # Log the actual result for debugging
+            logger.info(f"GHL create_contact result: {result}")
+            
+            if result and result.get("id"):
                 logger.info(f"Successfully created GHL contact: {result.get('id')}")
                 return {
                     "success": True,
@@ -144,9 +147,11 @@ class FastVAPIFunctionHandler:
                     "message": f"Lead created successfully for {first_name}"
                 }
             else:
+                error_msg = f"Failed to create lead in GHL. Result: {result}"
+                logger.error(error_msg)
                 return {
                     "success": False,
-                    "error": "Failed to create lead in GHL"
+                    "error": error_msg
                 }
             
         except Exception as e:
@@ -273,11 +278,24 @@ class FastVAPIFunctionHandler:
                 if not auth_success:
                     return {"success": False, "error": "GHL authentication failed"}
             
+            # Get calendar ID from environment settings
+            from ...core.config import get_settings
+            settings = get_settings()
+            calendar_id = settings.ghl_calendar_id
+            
+            if not calendar_id:
+                return {"success": False, "error": "GHL calendar ID not configured"}
+            
             # Extract parameters
-            calendar_id = parameters.get("calendarId", "")
-            timezone = parameters.get("timeZone", "America/New_York")  # Default timezone
-            start_date = parameters.get("startDate")
-            end_date = parameters.get("endDate")
+            date = parameters.get("date", "")
+            timezone = parameters.get("timezone", "America/New_York")  # Default timezone
+            
+            if not date:
+                return {"success": False, "error": "Date parameter is required"}
+            
+            # Convert single date to start_date and end_date for GHL API
+            start_date = date
+            end_date = date  # Same day for now
             
             # Convert timestamps if needed
             from datetime import datetime
