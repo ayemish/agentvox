@@ -596,11 +596,13 @@ class GHLIntegration(CRMIntegration):
             reschedule_data = {
                 "startTime": new_datetime,
                 "endTime": end_datetime,
-                "notes": f"Rescheduled: {reason or 'Customer request'}"
+                "title": f"Rescheduled: {reason or 'Customer request'}",
+                "appointmentStatus": "confirmed",
+                "ignoreFreeSlotValidation": True  # Allow rescheduling to any time
             }
             
-            # Use calendar events endpoint like cancel function
-            url = f"{self.config.endpoints.base_url}/calendars/events/{appointment_id}"
+            # Use correct update appointment endpoint from GHL API docs
+            url = f"{self.config.endpoints.base_url}/calendars/events/appointments/{appointment_id}"
             
             async with session.put(url, json=reschedule_data, headers=headers) as response:
                 if response.status == 200:
