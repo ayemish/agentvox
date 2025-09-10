@@ -581,12 +581,25 @@ class GHLIntegration(CRMIntegration):
             headers = {
                 "Authorization": f"Bearer {self.access_token}",
                 "Content-Type": "application/json",
-                "Version": "2021-07-28"  # Use same version as appointment booking
+                "Version": "2021-04-15"  # Correct version for reschedule per GHL docs
             }
             
-            # Use minimal required fields for reschedule (like booking)
+            # Calculate end time (1 hour after start)
+            from datetime import datetime, timedelta
+            try:
+                start_dt = datetime.fromisoformat(new_datetime.replace('Z', '+00:00'))
+                end_dt = start_dt + timedelta(hours=1)
+                end_datetime = end_dt.isoformat()
+            except:
+                end_datetime = new_datetime  # Fallback
+            
+            # Use fields as per GHL official documentation
             reschedule_data = {
-                "startTime": new_datetime
+                "startTime": new_datetime,
+                "endTime": end_datetime,
+                "appointmentStatus": "confirmed",
+                "ignoreFreeSlotValidation": True,  # Allow rescheduling to any time
+                "toNotify": False  # Don't send notifications during reschedule
             }
             
             # Use correct update appointment endpoint from GHL API docs
