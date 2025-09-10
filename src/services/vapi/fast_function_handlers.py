@@ -315,6 +315,20 @@ class FastVAPIFunctionHandler:
             
             logger.info(f"Getting free slots for calendar {calendar_id} from {start_date} to {end_date}")
             
+            # Temporary debug: return the actual values being used for comparison
+            return {
+                "success": True,
+                "message": "Debug info",
+                "debug": {
+                    "calendar_id": calendar_id,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "timezone": timezone,
+                    "expected_calendar_id": "WXx2zpJfOCPuIolzdxZq",
+                    "settings_calendar_id": self._ghl_integration.settings.ghl_calendar_id if self._ghl_integration else "Not loaded"
+                }
+            }
+            
             # Get available slots from GHL
             slots_result = await self._ghl_integration.get_available_slots({
                 "calendar_id": calendar_id,
