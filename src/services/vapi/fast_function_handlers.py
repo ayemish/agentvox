@@ -498,11 +498,13 @@ class FastVAPIFunctionHandler:
                 
                 # Parse and format datetime for GHL
                 try:
-                    # Combine date and time for GHL format
+                    # Combine date and time for GHL format with timezone
                     date_time_str = f"{date} {time_slot}"
-                    # Convert to ISO format that GHL expects
+                    # Convert to ISO format that GHL expects (Eastern Time)
                     parsed_dt = datetime.strptime(date_time_str, "%Y-%m-%d %I:%M %p")
-                    scheduled_time = parsed_dt.isoformat()
+                    # Add Eastern timezone to match GHL free slots format
+                    scheduled_time = f"{parsed_dt.isoformat()}-04:00"
+                    logger.info(f"Formatted appointment time: {date_time_str} → {scheduled_time}")
                 except Exception as dt_error:
                     logger.warning(f"Date parsing failed: {dt_error}, using raw format")
                     scheduled_time = f"{date}T{time_slot}"

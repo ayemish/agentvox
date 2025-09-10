@@ -224,14 +224,17 @@ class GHLIntegration(CRMIntegration):
             headers = {
                 "Authorization": f"Bearer {self.access_token}",
                 "Content-Type": "application/json",
-                "Version": "2021-07-28"  # Required for GHL API
+                "Version": "2021-04-15"  # Use same version as other calendar operations
             }
             
             # Map appointment data to GHL format
             ghl_data = self._map_appointment_to_ghl(appointment_data)
+            logger.info(f"GHL appointment request data: {ghl_data}")
             
             # Use the correct appointments endpoint from API docs
             url = f"{self.config.endpoints.base_url}{self.config.endpoints.appointments_endpoint}"
+            logger.info(f"GHL appointment URL: {url}")
+            logger.info(f"GHL appointment headers: {headers}")
             
             async with session.post(url, json=ghl_data, headers=headers) as response:
                 if response.status in [200, 201]:
@@ -539,20 +542,25 @@ class GHLIntegration(CRMIntegration):
             except:
                 end_time = start_time  # Fallback
         
-        # Format according to official GHL docs - only required fields
+        # Format according to official GHL API docs
         ghl_data = {
             "calendarId": appointment_data.get("calendar_id") or calendar_id,
             "locationId": location_id,
-            "contactId": appointment_data.get("customer_id"),
-            "startTime": start_time
+            "contactId": appointment_data.get("customer_id"),  # Note: customer_id maps to contactId
+            "startTime": start_time,
+            "title": appointment_data.get("service_type") or "Service Appointment",
+            "appointmentStatus": "confirmed",
+            "ignoreFreeSlotValidation": True,  # Allow booking in available slots
+            "toNotify": True  # Send confirmation notifications
         }
         
-        # Add optional fields for better appointment details
-        if appointment_data.get("service_type"):
-            ghl_data["title"] = appointment_data.get("service_type")
-        
+        # Add end time if available
         if end_time:
             ghl_data["endTime"] = end_time
+        
+        # Add notes if available
+        if appointment_data.get("notes"):
+            ghl_data["notes"] = appointment_data.get("notes")
         
         return ghl_data
     
