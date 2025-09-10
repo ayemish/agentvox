@@ -381,11 +381,21 @@ class GHLIntegration(CRMIntegration):
                     result = await response.json()
                     logger.info(f"GHL free-slots response: {result}")
                     
-                    # GHL returns slots in their format, return as-is for now
+                    # GHL returns slots grouped by date: {"2025-09-11": {"slots": [...]}
                     if isinstance(result, list):
                         return result
-                    elif isinstance(result, dict) and "slots" in result:
-                        return result["slots"]
+                    elif isinstance(result, dict):
+                        # Extract slots from date-grouped response
+                        all_slots = []
+                        for date_key, date_data in result.items():
+                            if isinstance(date_data, dict) and "slots" in date_data:
+                                for slot in date_data["slots"]:
+                                    all_slots.append({
+                                        "date": date_key,
+                                        "time": slot,
+                                        "datetime": slot
+                                    })
+                        return all_slots
                     else:
                         return []
                 else:
