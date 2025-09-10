@@ -290,13 +290,14 @@ class GHLIntegration(CRMIntegration):
             headers = {
                 "Authorization": f"Bearer {self.access_token}",
                 "Content-Type": "application/json",
-                "Version": "2021-07-28"  # Required for GHL API
+                "Version": "2021-04-15"  # Correct API version for calendar events
             }
             
-            # Use the delete event endpoint
+            # Use the correct delete event endpoint from GHL API docs
             url = f"{self.config.endpoints.base_url}/calendars/events/{appointment_id}"
             
-            async with session.delete(url, headers=headers) as response:
+            # Based on API docs, DELETE requests may need an empty body
+            async with session.delete(url, json={}, headers=headers) as response:
                 if response.status in [200, 201]:
                     result = await response.json()
                     logger.info(f"Cancelled GHL appointment: {appointment_id}")
@@ -530,37 +531,6 @@ class GHLIntegration(CRMIntegration):
             "available": True
         }
     
-    async def cancel_appointment(self, appointment_id: str, reason: Optional[str] = None) -> Dict[str, Any]:
-        """Cancel an appointment in GoHighLevel"""
-        try:
-            session = await self._get_session()
-            headers = {
-                "Authorization": f"Bearer {self.access_token}",
-                "Content-Type": "application/json",
-                "Version": "2021-07-28"  # Required for GHL API
-            }
-            
-            # GHL typically uses status update to cancel
-            cancel_data = {
-                "status": "cancelled",
-                "notes": f"Cancelled: {reason or 'No reason provided'}"
-            }
-            
-            url = f"{self.config.endpoints.base_url}{self.config.endpoints.appointments_endpoint}/{appointment_id}"
-            
-            async with session.put(url, json=cancel_data, headers=headers) as response:
-                if response.status == 200:
-                    result = await response.json()
-                    logger.info(f"Cancelled GHL appointment: {appointment_id}")
-                    return self._map_appointment_from_ghl(result)
-                else:
-                    error_text = await response.text()
-                    logger.error(f"Failed to cancel GHL appointment: {response.status} - {error_text}")
-                    raise Exception(f"GHL cancel appointment failed: {response.status}")
-                    
-        except Exception as e:
-            logger.error(f"Error cancelling GHL appointment {appointment_id}: {e}")
-            raise
 
     async def reschedule_appointment(self, appointment_id: str, new_datetime: str, reason: Optional[str] = None) -> Dict[str, Any]:
         """Reschedule an appointment in GoHighLevel"""
