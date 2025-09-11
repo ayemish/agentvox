@@ -710,10 +710,10 @@ Industry-specific considerations:
 === CALL RECORD - {call_date} ===
 Call ID: {call_id}
 
-AI ANALYSIS:
+FLOWBOTS ANALYSIS:
 {ai_reasoning}
 
-VAPI SUMMARY:
+FLOWBOTS SUMMARY:
 {summary}
 
 FULL TRANSCRIPT:
