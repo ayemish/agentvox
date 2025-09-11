@@ -83,7 +83,21 @@ Respond with clear, actionable routing decisions."""
                 }
             }
             
-            # Set initial routing and execute the appropriate agent
+            # LANGRAPH BEST PRACTICE: Enrich state with contact data FIRST
+            # Always call CRM Integration Agent first to populate contact_data in state
+            logger.info("Enriching state with contact data via CRM Integration Agent")
+            crm_response = await self._execute_agent("crm_integration", state, {
+                **updates,
+                "task": "get_contact_data"  # Specific task for contact data enrichment
+            })
+            
+            if crm_response and crm_response.get("contact_data"):
+                updates["contact_data"] = crm_response["contact_data"]
+                logger.info("✅ Contact data enriched in state")
+            else:
+                logger.warning("⚠️ Failed to enrich contact data, proceeding without it")
+            
+            # Now determine target agent based on analysis
             target_agent = None
             if state.get("source") == "vapi_call_ended":
                 # Handle completed voice calls - route to CRM for post-call processing
@@ -102,7 +116,7 @@ Respond with clear, actionable routing decisions."""
             updates["next_agent"] = target_agent
             self._add_action(state, "request_analyzed", analysis)
             
-            # Actually execute the target agent to generate response
+            # Execute the target agent (which now has enriched contact data in state)
             agent_response = await self._execute_agent(target_agent, state, updates)
             if agent_response:
                 updates.update(agent_response)

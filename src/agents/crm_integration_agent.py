@@ -91,8 +91,10 @@ Industry-specific considerations:
         ) as tracer:
             try:
                 customer_id = state.get('customer_id')
-                logger.info(f"CRM integration processing for customer {customer_id} using {self.crm_config.display_name if self.crm_config else 'No CRM'}")
+                task = state.get('task', 'full_sync')  # Default to full sync
+                logger.info(f"CRM integration processing for customer {customer_id} using {self.crm_config.display_name if self.crm_config else 'No CRM'} - Task: {task}")
                 tracer.add_metadata("customer_id", customer_id)
+                tracer.add_metadata("task", task)
                 
                 if not self.crm_integration:
                     logger.warning("No CRM integration configured, skipping CRM operations")
@@ -101,6 +103,10 @@ Industry-specific considerations:
                         "next_agent": "communication",
                         "crm_data": {"error": "No CRM configured"}
                     })
+                
+                # Handle specific task types (LangGraph best practice)
+                if task == "get_contact_data":
+                    return await self._handle_get_contact_data(state, tracer)
             
                 # Authenticate with CRM
                 if not await self.crm_integration.authenticate():
@@ -776,3 +782,60 @@ FULL TRANSCRIPT:
             "reasoning": "Could not parse AI response, using fallback",
             "other_actions": []
         }
+    
+    async def _handle_get_contact_data(self, state: Dict[str, Any], tracer) -> Dict[str, Any]:
+        """
+        Handle get_contact_data task - enriches state with contact information.
+        Called by Master Orchestrator as first step (LangGraph best practice).
+        """
+        try:
+            customer_id = state.get('customer_id')
+            if not customer_id:
+                logger.warning("No customer_id provided for contact data retrieval")
+                return self._update_state(state, {"contact_data": None})
+            
+            logger.info(f"Fetching contact data for customer: {customer_id}")
+            tracer.add_tag("contact_data_fetch")
+            
+            # Authenticate with CRM
+            if not await self.crm_integration.authenticate():
+                logger.error("CRM authentication failed for contact data fetch")
+                tracer.add_tag("auth_failed")
+                return self._update_state(state, {"contact_data": None})
+            
+            # Get contact data from CRM
+            crm_contact_response = await self.crm_integration.get_contact(customer_id)
+            
+            if not crm_contact_response:
+                logger.warning(f"No contact found in CRM for ID: {customer_id}")
+                tracer.add_tag("contact_not_found")
+                return self._update_state(state, {"contact_data": None})
+            
+            # Convert CRM response to ContactData using our helper function
+            from ..core.agent_state import create_contact_data_from_crm_response
+            contact_data = create_contact_data_from_crm_response(crm_contact_response)
+            
+            logger.info(f"✅ Contact data retrieved: {contact_data.get_display_name()}")
+            tracer.add_metadata("contact_name", contact_data.get_display_name())
+            tracer.add_metadata("has_address", bool(contact_data.get_formatted_address()))
+            
+            # Clean up CRM connection
+            try:
+                await self.crm_integration.close()
+            except:
+                pass  # Non-critical
+            
+            return self._update_state(state, {"contact_data": contact_data})
+            
+        except Exception as e:
+            logger.error(f"Error fetching contact data: {e}")
+            tracer.add_tag("fetch_failed")
+            tracer.add_metadata("error", str(e))
+            
+            # Clean up on error
+            try:
+                await self.crm_integration.close()
+            except:
+                pass
+            
+            return self._update_state(state, {"contact_data": None})

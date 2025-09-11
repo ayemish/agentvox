@@ -24,7 +24,8 @@ class CommunicationAgent(BaseAgent):
         self.industry_name = industry_name
         self.client_id = client_id
         
-        # Initialize CRM integration for messaging
+        # Initialize CRM integration ONLY for multi-channel messaging
+        # Contact data retrieval is handled by CRM Integration Agent (LangGraph best practice)
         try:
             crm_config = get_crm_config("ghl", client_id)
             self.crm_integration = CRMIntegrationFactory.create_integration(crm_config)
@@ -592,10 +593,10 @@ If you need immediate assistance, please call us directly.
             contact_info = ""
             update_info = ""
             
-            # Check for contact info requests
+            # Check for contact info requests - USE STATE DATA ONLY (LangGraph best practice)
             if any(keyword in customer_message.lower() for keyword in ["address", "phone", "email", "contact info", "my info"]):
-                contact_info = await self._get_customer_contact_info(state.get("customer_id", ""), state)
-                logger.info(f"Retrieved contact info for user request: {bool(contact_info)}")
+                contact_info = self._get_contact_info_from_state(state)
+                logger.info(f"Retrieved contact info from state: {bool(contact_info)}")
             
             # Check for contact update requests
             if any(keyword in customer_message.lower() for keyword in ["update", "change", "correct", "fix", "new address", "wrong"]):
@@ -650,124 +651,80 @@ If you need immediate assistance, please call us directly.
             "requires_manual_followup": True
         }
     
-    async def _get_customer_contact_info(self, customer_id: str, state: Dict[str, Any] = None) -> str:
-        """Retrieve customer contact information from GHL or webhook data"""
+    def _get_contact_info_from_state(self, state: Dict[str, Any]) -> str:
+        """
+        Get customer contact information from state data.
+        LangGraph best practice: consume state data only, no external calls.
+        """
         try:
-            if not customer_id:
-                return ""
+            # Get contact data that was populated by CRM Integration Agent
+            from ..core.agent_state import get_contact_data
+            contact_data = get_contact_data(state)
             
-            contact = None
-            
-            # Try to get contact information from GHL first
-            if self.crm_integration:
-                try:
-                    # Ensure authentication before making API calls
-                    auth_success = await self.crm_integration.authenticate()
-                    if auth_success:
-                        contact = await self.crm_integration.get_contact(customer_id)
-                    else:
-                        logger.warning("GHL authentication failed in Communication Agent")
-                        contact = None
-                except Exception as e:
-                    logger.warning(f"GHL contact lookup failed: {e}")
-                    contact = None
-            
-            # If GHL lookup failed, try to use webhook data as fallback
-            if not contact and state:
+            if not contact_data:
+                # Fallback to webhook data if contact_data not available
                 webhook_data = state.get("webhook_data", {})
                 if webhook_data:
-                    # Extract contact info from webhook - check both direct fields and nested location
-                    location_data = webhook_data.get("location", {})
-                    contact = {
-                        "firstName": webhook_data.get("first_name", ""),
-                        "lastName": webhook_data.get("last_name", ""),
-                        "email": webhook_data.get("email", ""),
-                        "phone": webhook_data.get("phone", ""),
-                        "address1": location_data.get("address", ""),
-                        "city": location_data.get("city", ""),
-                        "state": location_data.get("state", ""),
-                        "postalCode": location_data.get("postalCode", "")
-                    }
-                    logger.info(f"Using webhook data as fallback for contact info. Location data: {location_data}")
-                    logger.info(f"Extracted contact data: {contact}")
-                    
-                    # Also check customer_data in state for additional info
-                    customer_data = state.get("customer_data", {})
-                    if customer_data:
-                        contact.update({
-                            "firstName": contact.get("firstName") or customer_data.get("first_name", ""),
-                            "lastName": contact.get("lastName") or customer_data.get("last_name", ""),
-                            "email": contact.get("email") or customer_data.get("email", ""),
-                            "phone": contact.get("phone") or customer_data.get("phone", "")
-                        })
-                        logger.info(f"Updated contact with customer_data: {contact}")
-            
-            if not contact:
+                    logger.info("Using webhook data fallback for contact info")
+                    return self._format_contact_info_from_webhook(webhook_data)
                 return ""
             
-            # Format contact information for display
-            info_parts = []
-            
-            if contact.get("firstName") or contact.get("lastName"):
-                name = f"{contact.get('firstName', '')} {contact.get('lastName', '')}".strip()
-                info_parts.append(f"Name: {name}")
-            
-            if contact.get("phone"):
-                info_parts.append(f"Phone: {contact.get('phone')}")
-            
-            if contact.get("email"):
-                info_parts.append(f"Email: {contact.get('email')}")
-            
-            # Get address from GHL contact
-            address = self._format_address_from_contact(contact)
-            if address:
-                info_parts.append(f"Address: {address}")
-            else:
-                info_parts.append("Address: We don't have an address on file for you. You can provide it and I'll update your record.")
-            
-            result = "; ".join(info_parts) if info_parts else ""
-            logger.info(f"Formatted contact info result: {result}")
+            # Use the built-in formatting method from ContactData
+            result = contact_data.get_contact_info_summary()
+            logger.info(f"Formatted contact info from state: {result}")
             return result
             
         except Exception as e:
-            logger.error(f"Error retrieving customer contact info: {e}")
+            logger.error(f"Error getting contact info from state: {e}")
             return ""
     
-    def _format_address_from_contact(self, contact: Dict[str, Any]) -> str:
-        """Format address from GHL contact data"""
+    def _format_contact_info_from_webhook(self, webhook_data: Dict[str, Any]) -> str:
+        """Format contact info from webhook data as fallback"""
         try:
+            info_parts = []
+            
+            # Name
+            first_name = webhook_data.get("first_name", "")
+            last_name = webhook_data.get("last_name", "") 
+            if first_name or last_name:
+                name = f"{first_name} {last_name}".strip()
+                info_parts.append(f"Name: {name}")
+            
+            # Phone and email
+            if webhook_data.get("phone"):
+                info_parts.append(f"Phone: {webhook_data['phone']}")
+            if webhook_data.get("email"):
+                info_parts.append(f"Email: {webhook_data['email']}")
+            
+            # Address from webhook
             address_parts = []
+            if webhook_data.get("address1"):
+                address_parts.append(webhook_data["address1"])
             
-            # Check various address fields that GHL might use
-            address1 = contact.get("address1", contact.get("address", ""))
-            if address1:
-                address_parts.append(address1)
+            location_parts = []
+            if webhook_data.get("city"):
+                location_parts.append(webhook_data["city"])
+            if webhook_data.get("state") and webhook_data.get("postal_code"):
+                location_parts.append(f"{webhook_data['state']} {webhook_data['postal_code']}")
+            elif webhook_data.get("state"):
+                location_parts.append(webhook_data["state"])
+            elif webhook_data.get("postal_code"):
+                location_parts.append(webhook_data["postal_code"])
             
-            city = contact.get("city", "")
-            state = contact.get("state", "")
-            zip_code = contact.get("postalCode", contact.get("zipCode", ""))
+            if location_parts:
+                address_parts.append(", ".join(location_parts))
             
-            if city or state or zip_code:
-                # Build location string with proper formatting
-                location_parts = []
-                if city:
-                    location_parts.append(city)
-                if state and zip_code:
-                    location_parts.append(f"{state} {zip_code}")
-                elif state:
-                    location_parts.append(state)
-                elif zip_code:
-                    location_parts.append(zip_code)
-                
-                if location_parts:
-                    location = ", ".join(location_parts)
-                    address_parts.append(location)
+            if address_parts:
+                info_parts.append(f"Address: {', '.join(address_parts)}")
+            else:
+                info_parts.append("Address: We don't have an address on file for you. You can provide it and I'll update your record.")
             
-            return ", ".join(address_parts)
+            return "; ".join(info_parts) if info_parts else ""
             
         except Exception as e:
-            logger.error(f"Error formatting address: {e}")
+            logger.error(f"Error formatting contact info from webhook: {e}")
             return ""
+    
     
     async def _check_for_contact_updates(self, message: str, customer_id: str) -> str:
         """Check if the message contains contact information updates and process them"""
