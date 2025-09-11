@@ -223,12 +223,18 @@ Your tone should adapt to:
     ) -> Dict[str, str]:
         """Generate response content appropriate for communication strategy"""
         
-        # Get base response from other agents or generate new
-        base_response = state.get("response", {})
-        if isinstance(base_response, dict) and base_response.get("message"):
-            base_message = base_response["message"]
+        # Check for appointment data from Appointment Agent first
+        appointment_data = state.get("appointment_data", {})
+        if appointment_data and appointment_data.get("result", {}).get("message"):
+            # Use the appointment agent's personalized response
+            base_message = appointment_data["result"]["message"]
         else:
-            base_message = await self._generate_base_message(state)
+            # Get base response from other agents or generate new
+            base_response = state.get("response", {})
+            if isinstance(base_response, dict) and base_response.get("message"):
+                base_message = base_response["message"]
+            else:
+                base_message = await self._generate_base_message(state)
         
         # Adapt message for different channels
         content = {}

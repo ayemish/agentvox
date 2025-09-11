@@ -463,7 +463,7 @@ Your tone should be:
                         continue
                         
                 if appt_time > current_time:
-                    upcoming_appointments.append(appt)
+                    upcoming_appointments.append((appt_time, appt))
         
         if not upcoming_appointments:
             customer_name = state.get("customer_data", {}).get("first_name", "")
@@ -475,14 +475,23 @@ Your tone should be:
                 "requires_communication": True
             }
         
-        next_appointment = upcoming_appointments[0]
+        # Sort by appointment time to get the next (soonest) appointment
+        upcoming_appointments.sort(key=lambda x: x[0])
+        next_appointment = upcoming_appointments[0][1]  # Get the appointment object
         
         customer_name = state.get("customer_data", {}).get("first_name", "")
         name_text = f"Hi {customer_name}! " if customer_name else ""
         
+        # Format the appointment time nicely
+        next_appt_time = upcoming_appointments[0][0]  # Get the datetime object
+        formatted_time = next_appt_time.strftime("%A, %B %d at %I:%M %p")
+        
+        # Get appointment title or service type
+        appt_title = next_appointment.get('title', next_appointment.get('service_type', 'appointment'))
+        
         return {
             "success": True,
-            "message": f"{name_text}Your next appointment is a {next_appointment['service_type']} scheduled for {next_appointment['scheduled_at']}.",
+            "message": f"{name_text}Your next appointment is '{appt_title}' scheduled for {formatted_time}.",
             "next_appointment": next_appointment,
             "total_upcoming": len(upcoming_appointments),
             "requires_communication": True
