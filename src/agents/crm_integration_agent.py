@@ -580,12 +580,11 @@ Industry-specific considerations:
                 logger.error("CRM authentication failed for post-call follow-up")
                 return {"success": False, "reason": "CRM authentication failed"}
             
-            # Get call analysis data
-            raw_webhook_data = state.get("raw_webhook_data", {})
-            call_analysis = raw_webhook_data.get("call", {}).get("analysis", {})
-            summary = call_analysis.get("summary", "")
-            structured_data = call_analysis.get("structuredData", {})
+            # Get call analysis data - data is already parsed in state
+            summary = state.get("summary", "")
+            structured_data = state.get("structured_data", {})
             transcript = state.get("transcript", "")
+            raw_webhook_data = state.get("raw_webhook_data", {})
             
             logger.info(f"Processing post-call for {state.get('call_id')} - Transcript: {len(transcript)} chars")
             
