@@ -320,6 +320,18 @@ Respond with clear, actionable routing decisions."""
             elif agent_name == "voice_processing":
                 from .voice_processing_agent import VoiceProcessingAgent
                 agent = VoiceProcessingAgent("plumbing", "tennessee_standard")
+            elif agent_name == "data":
+                from .data_agent import DataAgent
+                agent = DataAgent("plumbing", "tennessee_standard")
+            elif agent_name == "customer_journey":
+                from .customer_journey_agent import CustomerJourneyAgent
+                agent = CustomerJourneyAgent("plumbing", "tennessee_standard")
+            elif agent_name == "universal_voice":
+                from .universal_voice_agent import UniversalVoiceAgent
+                agent = UniversalVoiceAgent("plumbing", "tennessee_standard")
+            elif agent_name == "context":
+                from .context_agent import ContextAgent
+                agent = ContextAgent("plumbing", "tennessee_standard")
             else:
                 logger.warning(f"Unknown agent: {agent_name}, falling back to communication")
                 from .communication_agent import CommunicationAgent
