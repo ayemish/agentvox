@@ -225,10 +225,18 @@ Your tone should adapt to:
         
         # Check for appointment data from Appointment Agent first
         appointment_data = state.get("appointment_data", {})
+        logger.info(f"Communication Agent state check - appointment_data present: {bool(appointment_data)}")
+        if appointment_data:
+            logger.info(f"appointment_data keys: {list(appointment_data.keys())}")
+            result = appointment_data.get("result", {})
+            logger.info(f"appointment_data.result keys: {list(result.keys()) if result else 'No result'}")
+            message = result.get("message") if result else None
+            logger.info(f"appointment_data.result.message: {message[:100] if message else 'No message'}")
+        
         if appointment_data and appointment_data.get("result", {}).get("message"):
             # Use the appointment agent's personalized response
             base_message = appointment_data["result"]["message"]
-            logger.info(f"Using appointment agent response: {base_message[:100]}...")
+            logger.info(f"✅ Using appointment agent response: {base_message[:100]}...")
         else:
             # Check for any response from previous agents
             base_response = state.get("response", {})

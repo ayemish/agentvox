@@ -392,6 +392,41 @@ class GHLIntegration(CRMIntegration):
             logger.error(f"Error getting contact appointments {contact_id}: {e}")
             return []
     
+    def _map_appointment_from_ghl(self, ghl_appointment: Dict[str, Any]) -> Dict[str, Any]:
+        """Map GHL appointment format to standard appointment format"""
+        try:
+            # GHL appointments come with this structure:
+            # - appointmentStatus: 'confirmed', 'cancelled', etc.
+            # - startTime: '2025-09-12 14:00:00'
+            # - endTime: '2025-09-12 14:20:00'
+            # - title: 'Appointment Title'
+            # - id: 'unique_appointment_id'
+            
+            mapped = {
+                "id": ghl_appointment.get("id"),
+                "title": ghl_appointment.get("title", "Appointment"),
+                "startTime": ghl_appointment.get("startTime"),
+                "endTime": ghl_appointment.get("endTime"),
+                "appointmentStatus": ghl_appointment.get("appointmentStatus"),
+                "status": ghl_appointment.get("appointmentStatus"),  # Duplicate for compatibility
+                "contactId": ghl_appointment.get("contactId"),
+                "calendarId": ghl_appointment.get("calendarId"),
+                "address": ghl_appointment.get("address"),
+                "notes": ghl_appointment.get("notes", ""),
+                "assignedUserId": ghl_appointment.get("assignedUserId"),
+                "dateAdded": ghl_appointment.get("dateAdded"),
+                "dateUpdated": ghl_appointment.get("dateUpdated"),
+                # Keep original data for reference
+                "_original_ghl_data": ghl_appointment
+            }
+            
+            return mapped
+            
+        except Exception as e:
+            logger.error(f"Error mapping GHL appointment: {e}")
+            # Return original data if mapping fails
+            return ghl_appointment
+    
     async def get_available_slots(self, date_range: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Get available appointment slots from GoHighLevel using correct API format"""
         try:
