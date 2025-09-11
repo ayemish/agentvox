@@ -5,7 +5,6 @@ crm_type: ghl
 # API Endpoints
 endpoints:
   base_url: "https://services.leadconnectorhq.com"
-  auth_endpoint: "https://services.leadconnectorhq.com/oauth/token"
   contacts_endpoint: "/contacts"
   appointments_endpoint: "/calendars/events/appointments"
   leads_endpoint: "/contacts"
@@ -28,19 +27,11 @@ endpoints:
     contact_workflows: "/contacts/{contactId}/workflow/{workflowId}"
     contact_campaigns: "/contacts/{contactId}/campaigns/{campaignId}"
 
-# Authentication Configuration
+# Authentication Configuration - PIT Token Only
 auth:
-  auth_type: "oauth2"
+  auth_type: "pit_token"
   api_key_header: "Authorization"
-  oauth_scopes: 
-    - "contacts.readonly"
-    - "contacts.write"
-    - "calendars.readonly"
-    - "calendars.write"
-    - "campaigns.readonly"
-  token_refresh_endpoint: "https://services.leadconnectorhq.com/oauth/token"
-  client_id_key: "GHL_CLIENT_ID"
-  client_secret_key: "GHL_CLIENT_SECRET"
+  api_key_name: "ghl_api_key"
 
 # Field Mappings
 field_mapping:

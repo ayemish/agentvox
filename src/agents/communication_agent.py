@@ -594,7 +594,7 @@ If you need immediate assistance, please call us directly.
             
             # Check for contact info requests
             if any(keyword in customer_message.lower() for keyword in ["address", "phone", "email", "contact info", "my info"]):
-                contact_info = await self._get_customer_contact_info(state.get("customer_id", ""))
+                contact_info = await self._get_customer_contact_info(state.get("customer_id", ""), state)
                 logger.info(f"Retrieved contact info for user request: {bool(contact_info)}")
             
             # Check for contact update requests
@@ -648,14 +648,56 @@ If you need immediate assistance, please call us directly.
             "requires_manual_followup": True
         }
     
-    async def _get_customer_contact_info(self, customer_id: str) -> str:
-        """Retrieve customer contact information from GHL"""
+    async def _get_customer_contact_info(self, customer_id: str, state: Dict[str, Any] = None) -> str:
+        """Retrieve customer contact information from GHL or webhook data"""
         try:
-            if not customer_id or not self.crm_integration:
+            if not customer_id:
                 return ""
             
-            # Get contact information from GHL
-            contact = await self.crm_integration.get_contact(customer_id)
+            contact = None
+            
+            # Try to get contact information from GHL first
+            if self.crm_integration:
+                try:
+                    # Ensure authentication before making API calls
+                    auth_success = await self.crm_integration.authenticate()
+                    if auth_success:
+                        contact = await self.crm_integration.get_contact(customer_id)
+                    else:
+                        logger.warning("GHL authentication failed in Communication Agent")
+                        contact = None
+                except Exception as e:
+                    logger.warning(f"GHL contact lookup failed: {e}")
+                    contact = None
+            
+            # If GHL lookup failed, try to use webhook data as fallback
+            if not contact and state:
+                webhook_data = state.get("webhook_data", {})
+                if webhook_data:
+                    # Extract contact info from webhook - check both direct fields and nested location
+                    location_data = webhook_data.get("location", {})
+                    contact = {
+                        "firstName": webhook_data.get("first_name", ""),
+                        "lastName": webhook_data.get("last_name", ""),
+                        "email": webhook_data.get("email", ""),
+                        "phone": webhook_data.get("phone", ""),
+                        "address1": location_data.get("address", ""),
+                        "city": location_data.get("city", ""),
+                        "state": location_data.get("state", ""),
+                        "postalCode": location_data.get("postalCode", "")
+                    }
+                    logger.info(f"Using webhook data as fallback for contact info: {location_data}")
+                    
+                    # Also check customer_data in state for additional info
+                    customer_data = state.get("customer_data", {})
+                    if customer_data:
+                        contact.update({
+                            "firstName": contact.get("firstName") or customer_data.get("first_name", ""),
+                            "lastName": contact.get("lastName") or customer_data.get("last_name", ""),
+                            "email": contact.get("email") or customer_data.get("email", ""),
+                            "phone": contact.get("phone") or customer_data.get("phone", "")
+                        })
+            
             if not contact:
                 return ""
             
@@ -677,7 +719,9 @@ If you need immediate assistance, please call us directly.
             if address:
                 info_parts.append(f"Address: {address}")
             
-            return "; ".join(info_parts) if info_parts else ""
+            result = "; ".join(info_parts) if info_parts else ""
+            logger.info(f"Formatted contact info result: {result}")
+            return result
             
         except Exception as e:
             logger.error(f"Error retrieving customer contact info: {e}")

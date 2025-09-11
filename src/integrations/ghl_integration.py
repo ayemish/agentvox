@@ -31,29 +31,30 @@ class GHLIntegration(CRMIntegration):
         return self.session
     
     async def authenticate(self) -> bool:
-        """Authenticate with GoHighLevel using OAuth2"""
+        """Authenticate with GoHighLevel using PIT (Personal Integration Token)"""
         try:
             if not self.settings.ghl_api_key:
-                logger.warning("GHL API key not configured, skipping authentication")
-                return True  # Skip auth for MVP
+                logger.error("GHL PIT token not configured - authentication required")
+                return False
             
-            session = await self._get_session()
-            
-            # Use PIT token (Personal Integration Token) for authentication
+            # Set PIT token as access token
             self.access_token = self.settings.ghl_api_key
             
             # Test the authentication by making a simple API call
-            # For PIT tokens, we need to use the location-specific endpoint with version header
+            session = await self._get_session()
             headers = {
                 "Authorization": f"Bearer {self.access_token}",
                 "Content-Type": "application/json",
                 "Version": "2021-07-28"  # Required for GHL API
             }
             
-            # Try the contacts endpoint - it's more likely to work with location context
-            test_url = f"{self.config.endpoints.base_url}/contacts/"
-            location_id = self.settings.ghl_location_id or "nzRSWNuVjRpYxyPoZYx6"  # Fallback for restart issue
-            test_url += f"?locationId={location_id}&limit=1"
+            # Test with a simple endpoint that works with PIT tokens
+            location_id = self.settings.ghl_location_id
+            if not location_id:
+                logger.error("GHL location ID not configured - required for PIT token authentication")
+                return False
+                
+            test_url = f"{self.config.endpoints.base_url}/contacts/?locationId={location_id}&limit=1"
             
             async with session.get(test_url, headers=headers) as response:
                 if response.status == 200:

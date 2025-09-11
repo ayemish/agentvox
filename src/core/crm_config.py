@@ -37,17 +37,10 @@ class CRMEndpoints:
 
 @dataclass
 class CRMAuth:
-    """CRM authentication configuration"""
-    auth_type: str  # oauth2, api_key, bearer_token, basic
-    api_key_header: Optional[str] = None
-    oauth_scopes: List[str] = field(default_factory=list)
-    token_refresh_endpoint: Optional[str] = None
-    auth_params: Dict[str, str] = field(default_factory=dict)
-    
-    # For different auth types
-    client_id_key: Optional[str] = None
-    client_secret_key: Optional[str] = None
-    api_key_name: Optional[str] = None
+    """CRM authentication configuration - PIT token only"""
+    auth_type: str = "pit_token"  # Only PIT token for GHL
+    api_key_header: str = "Authorization"  # Bearer token in Authorization header
+    api_key_name: str = "ghl_api_key"  # Environment variable name
 
 
 @dataclass
