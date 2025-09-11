@@ -187,14 +187,16 @@ Your tone should be:
             "specific_requirements": []
         }
         
-        # Determine action type
+        # Determine action type (order matters - more specific patterns first)
         if any(word in message for word in ["cancel", "cancelled"]):
             request["action"] = "cancel"
         elif any(word in message for word in ["reschedule", "change", "move", "different time"]):
             request["action"] = "reschedule"
-        elif any(word in message for word in ["status", "when is", "what time"]):
+        elif any(phrase in message for phrase in ["what is my", "when is my", "what time", "my next", "my appointment", "see my", "find my", "check my"]):
             request["action"] = "check_status"
-        elif any(word in message for word in ["book", "schedule", "appointment", "available"]):
+        elif any(word in message for word in ["status", "when is"]):
+            request["action"] = "check_status"
+        elif any(word in message for word in ["book", "schedule", "new appointment", "available"]):
             request["action"] = "book_new"
         else:
             request["action"] = "general_inquiry"

@@ -343,42 +343,41 @@ Respond with clear, actionable routing decisions."""
             # Process with the agent
             agent_result = await agent.process(agent_state)
             
-            # Extract the response from the agent result
-            if agent_result and "response" in agent_result:
-                response = agent_result["response"]
-                
-                # Ensure response has the expected structure for the webhook processing
-                if isinstance(response, dict) and "message" in response:
-                    # Response already in correct format
-                    return {
-                        "response": {
+            # Return the full agent result (including next_agent and other fields)
+            if agent_result:
+                # Ensure we have a proper response structure for webhook processing
+                if "response" in agent_result:
+                    response = agent_result["response"]
+                    
+                    if isinstance(response, dict) and "message" in response:
+                        # Response already in correct format - update the agent result
+                        agent_result["response"] = {
                             "content": response["message"],
                             "agent": agent_name,
                             "channel": response.get("channel", state.get("channel")),
                             "strategy": response.get("strategy"),
                             "delivery_status": response.get("delivery_status")
                         }
-                    }
-                elif isinstance(response, str):
-                    # Simple string response
-                    return {
-                        "response": {
+                    elif isinstance(response, str):
+                        # Simple string response - format it properly
+                        agent_result["response"] = {
                             "content": response,
                             "agent": agent_name,
                             "channel": state.get("channel")
                         }
-                    }
-                else:
-                    # Response in unexpected format, extract message
-                    message = str(response) if response else "I understand your message and will help you with that."
-                    return {
-                        "response": {
+                    else:
+                        # Response in unexpected format
+                        message = str(response) if response else "I understand your message and will help you with that."
+                        agent_result["response"] = {
                             "content": message,
                             "agent": agent_name,
                             "channel": state.get("channel")
                         }
-                    }
+                
+                # Return the full agent result (preserves next_agent, etc.)
+                return agent_result
             else:
+                # Agent didn't return a result
                 logger.warning(f"Agent {agent_name} did not return expected response format")
                 return {
                     "response": {
