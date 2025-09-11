@@ -285,7 +285,8 @@ Your tone should be:
             return {
                 "success": False,
                 "message": "I don't see any existing appointments to reschedule. Would you like to book a new appointment instead?",
-                "suggested_action": "book_new"
+                "suggested_action": "book_new",
+                "requires_communication": True
             }
         
         # Find the most recent upcoming appointment
@@ -324,7 +325,8 @@ Your tone should be:
             return {
                 "success": False,
                 "message": "I don't see any upcoming appointments to reschedule. Would you like to book a new appointment?",
-                "suggested_action": "book_new"
+                "suggested_action": "book_new",
+                "requires_communication": True
             }
         
         appointment_to_reschedule = upcoming_appointments[0]
@@ -342,7 +344,8 @@ Your tone should be:
             "current_appointment": appointment_to_reschedule,
             "suggested_slots": available_slots[:3],
             "requires_confirmation": True,
-            "requires_ghl_sync": True
+            "requires_ghl_sync": True,
+            "requires_communication": True
         }
     
     async def _handle_cancellation(
@@ -357,7 +360,8 @@ Your tone should be:
         if not customer_appointments:
             return {
                 "success": False,
-                "message": "I don't see any appointments to cancel. If you have an appointment reference number, please provide it."
+                "message": "I don't see any appointments to cancel. If you have an appointment reference number, please provide it.",
+                "requires_communication": True
             }
         
         # Find upcoming appointments (use same logic as reschedule)
@@ -394,7 +398,8 @@ Your tone should be:
         if not upcoming_appointments:
             return {
                 "success": False,
-                "message": "I don't see any upcoming appointments to cancel."
+                "message": "I don't see any upcoming appointments to cancel.",
+                "requires_communication": True
             }
         
         appointment_to_cancel = upcoming_appointments[0]
@@ -405,7 +410,8 @@ Your tone should be:
             "appointment_to_cancel": appointment_to_cancel,
             "cancellation_policy": "Appointments can be cancelled up to 24 hours in advance without charge.",
             "requires_confirmation": True,
-            "requires_ghl_sync": True
+            "requires_ghl_sync": True,
+            "requires_communication": True
         }
     
     async def _handle_status_check(
@@ -420,7 +426,8 @@ Your tone should be:
         if not customer_appointments:
             return {
                 "success": False,
-                "message": "I don't see any appointments on record. Would you like to schedule one?"
+                "message": "I don't see any appointments on record. Would you like to schedule one?",
+                "requires_communication": True
             }
         
         # Find upcoming appointments (use same logic as reschedule)
@@ -458,7 +465,8 @@ Your tone should be:
             return {
                 "success": True,
                 "message": "You don't have any upcoming appointments scheduled. Would you like to book one?",
-                "past_appointments": len(customer_appointments)
+                "past_appointments": len(customer_appointments),
+                "requires_communication": True
             }
         
         next_appointment = upcoming_appointments[0]
@@ -467,7 +475,8 @@ Your tone should be:
             "success": True,
             "message": f"Your next appointment is a {next_appointment['service_type']} scheduled for {next_appointment['scheduled_at']}.",
             "next_appointment": next_appointment,
-            "total_upcoming": len(upcoming_appointments)
+            "total_upcoming": len(upcoming_appointments),
+            "requires_communication": True
         }
     
     async def _handle_general_inquiry(
@@ -482,7 +491,8 @@ Your tone should be:
             "message": "I can help you with appointment scheduling. We offer consultations, service calls, and follow-up appointments.",
             "services": self.service_types,
             "business_hours": self.business_hours,
-            "next_steps": "What type of service are you interested in, and when would work best for you?"
+            "next_steps": "What type of service are you interested in, and when would work best for you?",
+            "requires_communication": True
         }
     
     async def _get_available_slots(
