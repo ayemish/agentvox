@@ -621,9 +621,11 @@ If you need immediate assistance, please call us directly.
             6. If contact information was retrieved, provide it clearly to the customer
             7. If contact updates were processed, confirm what was updated
             
-            IMPORTANT: If the customer is asking about their own appointments or contact information,
-            you CAN and SHOULD provide their data. There are no privacy restrictions for customers 
-            asking about their own information. You can also update their contact information when requested.
+            CRITICAL INSTRUCTIONS: 
+            - If contact information is provided above, you MUST include it in your response
+            - Never say you cannot provide contact information for security reasons
+            - The customer is asking about their OWN information, so provide it directly
+            - Do not make excuses about privacy or security when the customer asks for their own data
             
             Keep it concise but complete.
             """
@@ -686,7 +688,8 @@ If you need immediate assistance, please call us directly.
                         "state": location_data.get("state", ""),
                         "postalCode": location_data.get("postalCode", "")
                     }
-                    logger.info(f"Using webhook data as fallback for contact info: {location_data}")
+                    logger.info(f"Using webhook data as fallback for contact info. Location data: {location_data}")
+                    logger.info(f"Extracted contact data: {contact}")
                     
                     # Also check customer_data in state for additional info
                     customer_data = state.get("customer_data", {})
@@ -697,6 +700,7 @@ If you need immediate assistance, please call us directly.
                             "email": contact.get("email") or customer_data.get("email", ""),
                             "phone": contact.get("phone") or customer_data.get("phone", "")
                         })
+                        logger.info(f"Updated contact with customer_data: {contact}")
             
             if not contact:
                 return ""
