@@ -137,8 +137,16 @@ Your tone should adapt to:
                 success=True
             )
             
+            # Persist conversation state to Supabase
+            updated_state = self._update_state(state, updates)
+            await self._persist_state(
+                updated_state, 
+                save_messages=True, 
+                save_customer_updates=True
+            )
+            
             logger.info(f"Communication processing completed for customer {state['customer_id']}")
-            return self._update_state(state, updates)
+            return updated_state
             
         except Exception as e:
             logger.error(f"Communication error for customer {state['customer_id']}: {e}")

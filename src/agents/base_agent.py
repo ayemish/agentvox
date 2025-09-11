@@ -13,6 +13,7 @@ from ..core.config import get_settings
 from ..core.langsmith_config import LangSmithTracer, log_agent_interaction, trace_agent_method
 from ..core.llm_factory import get_llm_for_agent
 from ..core.ai_reasoning import get_ai_reasoning
+from ..core.state_persistence import get_state_persistence_service
 from ..database.client_mvp import get_mvp_database
 from ..database.models_mvp import AgentInteractionCreate, AgentMetricBase
 
@@ -99,6 +100,48 @@ class BaseAgent(ABC):
             await db.record_agent_metric(metric)
         except Exception as e:
             logger.error(f"Failed to record metric for {self.agent_type}: {e}")
+    
+    async def _persist_state(
+        self,
+        state: Dict[str, Any],
+        save_messages: bool = True,
+        save_customer_updates: bool = True
+    ) -> None:
+        """Persist agent state to Supabase for conversation history"""
+        try:
+            persistence_service = get_state_persistence_service()
+            result = await persistence_service.save_conversation_state(
+                state=state,
+                save_messages=save_messages,
+                save_customer_updates=save_customer_updates
+            )
+            
+            if result:
+                logger.info(f"Agent {self.agent_type} persisted state: {list(result.keys())}")
+            else:
+                logger.warning(f"Agent {self.agent_type} failed to persist state")
+                
+        except Exception as e:
+            logger.error(f"Failed to persist state for {self.agent_type}: {e}")
+    
+    async def _load_conversation_context(
+        self,
+        customer_id: str,
+        channel: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Load conversation context from Supabase"""
+        try:
+            persistence_service = get_state_persistence_service()
+            context = await persistence_service.load_conversation_context(customer_id, channel)
+            
+            if context:
+                logger.info(f"Agent {self.agent_type} loaded conversation context for customer {customer_id}")
+            
+            return context
+            
+        except Exception as e:
+            logger.error(f"Failed to load conversation context for {self.agent_type}: {e}")
+            return None
     
     def _update_state(self, state: Dict[str, Any], updates: Dict[str, Any]) -> Dict[str, Any]:
         """Safely update state with new data"""
