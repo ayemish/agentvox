@@ -107,6 +107,18 @@ Respond with clear, actionable routing decisions."""
             if agent_response:
                 updates.update(agent_response)
             
+            # Check if the agent wants to hand off to another agent
+            next_agent = updates.get("next_agent")
+            if next_agent and next_agent != target_agent and next_agent not in ["response", "end"]:
+                logger.info(f"Agent {target_agent} requested handoff to {next_agent}")
+                
+                # Execute the next agent in the chain
+                next_agent_response = await self._execute_agent(next_agent, state, updates)
+                if next_agent_response:
+                    updates.update(next_agent_response)
+                    
+                logger.info(f"Completed agent chain: {target_agent} → {next_agent}")
+            
             # Record processing time
             processing_time = int((time.time() - start_time) * 1000)
             await self._record_metric("processing_time_ms", processing_time)
