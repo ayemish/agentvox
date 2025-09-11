@@ -304,7 +304,10 @@ Your tone should be:
                 
             # Parse appointment date (handle different formats)
             appt_time = None
-            if "scheduled_at" in appt:
+            # Check for scheduled_time first (our mapped field from GHL)
+            if "scheduled_time" in appt:
+                appt_time = appt["scheduled_time"]
+            elif "scheduled_at" in appt:
                 appt_time = appt["scheduled_at"]
             elif "startTime" in appt:
                 appt_time = appt["startTime"]
@@ -378,7 +381,10 @@ Your tone should be:
                 
             # Parse appointment date (handle different formats)
             appt_time = None
-            if "scheduled_at" in appt:
+            # Check for scheduled_time first (our mapped field from GHL)
+            if "scheduled_time" in appt:
+                appt_time = appt["scheduled_time"]
+            elif "scheduled_at" in appt:
                 appt_time = appt["scheduled_at"]
             elif "startTime" in appt:
                 appt_time = appt["startTime"]
@@ -446,7 +452,10 @@ Your tone should be:
                 
             # Parse appointment date (handle different formats)
             appt_time = None
-            if "scheduled_at" in appt:
+            # Check for scheduled_time first (our mapped field from GHL)
+            if "scheduled_time" in appt:
+                appt_time = appt["scheduled_time"]
+            elif "scheduled_at" in appt:
                 appt_time = appt["scheduled_at"]
             elif "startTime" in appt:
                 appt_time = appt["startTime"]
@@ -620,7 +629,7 @@ Your tone should be:
                 
                 # Log each appointment for debugging
                 for i, apt in enumerate(appointments):
-                    logger.info(f"📝 APPOINTMENT AGENT: Appointment {i+1}: ID={apt.get('id')}, Status={apt.get('appointmentStatus', apt.get('status'))}, StartTime={apt.get('startTime')}")
+                    logger.info(f"📝 APPOINTMENT AGENT: Appointment {i+1}: ID={apt.get('appointment_id', apt.get('id'))}, Status={apt.get('status', apt.get('appointmentStatus'))}, ScheduledTime={apt.get('scheduled_time', apt.get('startTime'))}")
             else:
                 logger.warning(f"📭 APPOINTMENT AGENT: No appointments returned from GHL for contact {customer_id}")
             
