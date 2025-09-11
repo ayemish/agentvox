@@ -23,6 +23,22 @@ class Settings(BaseSettings):
     openai_api_key: Optional[str] = Field(None, description="OpenAI API key")
     openai_model: str = Field("gpt-4", description="OpenAI model to use")
     
+    # OpenRouter Configuration
+    openrouter_api_key: Optional[str] = Field(None, description="OpenRouter API key")
+    openrouter_base_url: str = Field("https://openrouter.ai/api/v1", description="OpenRouter API base URL")
+    
+    # Model Selection Per Agent
+    master_orchestrator_model: str = Field("openai/gpt-4o-mini", description="Model for Master Orchestrator")
+    communication_agent_model: str = Field("openai/gpt-4o-mini", description="Model for Communication Agent")
+    appointment_agent_model: str = Field("openai/gpt-4o-mini", description="Model for Appointment Agent")
+    crm_integration_agent_model: str = Field("openai/gpt-4o-mini", description="Model for CRM Integration Agent")
+    ai_reasoning_model: str = Field("openai/gpt-4o", description="Model for AI Reasoning service")
+    emergency_agent_model: str = Field("openai/gpt-4o", description="Model for Emergency Agent (needs best reasoning)")
+    
+    # LLM Provider Selection
+    llm_provider: str = Field("openrouter", description="LLM provider: openai, openrouter")
+    use_different_models_per_agent: bool = Field(True, description="Whether to use different models for different agents")
+    
     # Supabase Configuration
     supabase_url: Optional[str] = Field(None, description="Supabase project URL")
     supabase_anon_key: Optional[str] = Field(None, alias="SUPABASE_KEY", description="Supabase anon key")

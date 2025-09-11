@@ -1,0 +1,202 @@
+"""
+LLM Factory for flexible model selection across agents.
+
+Supports both OpenAI direct and OpenRouter for accessing multiple LLM providers.
+Allows different models per agent for optimal performance/cost balance.
+"""
+import logging
+from typing import Optional, Dict, Any
+from functools import lru_cache
+
+from langchain_openai import ChatOpenAI
+from langchain_core.language_models import BaseChatModel
+
+from .config import get_settings
+
+logger = logging.getLogger(__name__)
+
+
+class LLMFactory:
+    """Factory for creating LLM instances with flexible provider/model selection"""
+    
+    def __init__(self):
+        self.settings = get_settings()
+        self._model_cache: Dict[str, BaseChatModel] = {}
+        
+    def get_llm_for_agent(
+        self,
+        agent_name: str,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        **kwargs
+    ) -> BaseChatModel:
+        """
+        Get the appropriate LLM for a specific agent.
+        
+        Args:
+            agent_name: Name of the agent (master_orchestrator, communication_agent, etc.)
+            temperature: Override default temperature
+            max_tokens: Override default max tokens
+            **kwargs: Additional model parameters
+        """
+        # Get model for this agent
+        model_name = self._get_model_for_agent(agent_name)
+        
+        # Create cache key
+        cache_key = f"{agent_name}_{model_name}_{temperature}_{max_tokens}"
+        
+        # Return cached instance if available
+        if cache_key in self._model_cache:
+            return self._model_cache[cache_key]
+        
+        # Create new LLM instance
+        llm = self._create_llm(model_name, temperature, max_tokens, **kwargs)
+        
+        # Cache the instance
+        self._model_cache[cache_key] = llm
+        
+        logger.info(f"Created LLM for {agent_name}: {model_name}")
+        return llm
+    
+    def _get_model_for_agent(self, agent_name: str) -> str:
+        """Get the configured model for a specific agent"""
+        if not self.settings.use_different_models_per_agent:
+            # Use single default model
+            return self._get_default_model()
+        
+        # Map agent names to model config fields
+        model_map = {
+            "master_orchestrator": self.settings.master_orchestrator_model,
+            "communication_agent": self.settings.communication_agent_model, 
+            "appointment_agent": self.settings.appointment_agent_model,
+            "crm_integration_agent": self.settings.crm_integration_agent_model,
+            "ai_reasoning": self.settings.ai_reasoning_model,
+            "emergency_agent": self.settings.emergency_agent_model,
+        }
+        
+        # Get model for this agent, fallback to default
+        return model_map.get(agent_name, self._get_default_model())
+    
+    def _get_default_model(self) -> str:
+        """Get the default model to use"""
+        if self.settings.llm_provider == "openrouter":
+            return "openai/gpt-4o-mini"  # Good default for OpenRouter
+        else:
+            return self.settings.openai_model
+    
+    def _create_llm(
+        self,
+        model_name: str,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        **kwargs
+    ) -> BaseChatModel:
+        """Create LLM instance based on provider and model"""
+        
+        # Default parameters
+        params = {
+            "temperature": temperature or 0.1,
+            "model": model_name,
+            **kwargs
+        }
+        
+        if max_tokens:
+            params["max_tokens"] = max_tokens
+        
+        if self.settings.llm_provider == "openrouter":
+            return self._create_openrouter_llm(params)
+        else:
+            return self._create_openai_llm(params)
+    
+    def _create_openrouter_llm(self, params: Dict[str, Any]) -> BaseChatModel:
+        """Create OpenRouter-based LLM"""
+        if not self.settings.openrouter_api_key:
+            raise ValueError("OPENROUTER_API_KEY not configured")
+        
+        # Use ChatOpenAI with OpenRouter base URL
+        return ChatOpenAI(
+            api_key=self.settings.openrouter_api_key,
+            base_url=self.settings.openrouter_base_url,
+            **params
+        )
+    
+    def _create_openai_llm(self, params: Dict[str, Any]) -> BaseChatModel:
+        """Create direct OpenAI LLM"""
+        if not self.settings.openai_api_key:
+            raise ValueError("OPENAI_API_KEY not configured")
+        
+        return ChatOpenAI(
+            api_key=self.settings.openai_api_key,
+            **params
+        )
+    
+    def get_available_models(self) -> Dict[str, list]:
+        """Get available models for each provider"""
+        models = {}
+        
+        if self.settings.llm_provider == "openrouter":
+            # Popular models available through OpenRouter
+            models["openrouter"] = [
+                # OpenAI Models
+                "openai/gpt-4o",
+                "openai/gpt-4o-mini", 
+                "openai/gpt-4-turbo",
+                "openai/gpt-3.5-turbo",
+                
+                # Anthropic Models
+                "anthropic/claude-3.5-sonnet",
+                "anthropic/claude-3-haiku",
+                "anthropic/claude-3-opus",
+                
+                # Google Models
+                "google/gemini-pro-1.5",
+                "google/gemini-flash-1.5",
+                
+                # Meta Models
+                "meta-llama/llama-3.1-405b-instruct",
+                "meta-llama/llama-3.1-70b-instruct",
+                "meta-llama/llama-3.1-8b-instruct",
+                
+                # Other Popular Models
+                "mistralai/mixtral-8x7b-instruct",
+                "cohere/command-r-plus",
+                "perplexity/llama-3.1-sonar-large-128k-online"
+            ]
+        else:
+            models["openai"] = [
+                "gpt-4o",
+                "gpt-4o-mini",
+                "gpt-4-turbo", 
+                "gpt-4",
+                "gpt-3.5-turbo"
+            ]
+        
+        return models
+    
+    def clear_cache(self):
+        """Clear the model cache"""
+        self._model_cache.clear()
+        logger.info("LLM cache cleared")
+
+
+# Global factory instance
+_llm_factory = None
+
+@lru_cache()
+def get_llm_factory() -> LLMFactory:
+    """Get cached LLM factory instance"""
+    global _llm_factory
+    if _llm_factory is None:
+        _llm_factory = LLMFactory()
+    return _llm_factory
+
+
+def get_llm_for_agent(
+    agent_name: str,
+    temperature: Optional[float] = None,
+    max_tokens: Optional[int] = None,
+    **kwargs
+) -> BaseChatModel:
+    """Convenience function to get LLM for specific agent"""
+    factory = get_llm_factory()
+    return factory.get_llm_for_agent(agent_name, temperature, max_tokens, **kwargs)

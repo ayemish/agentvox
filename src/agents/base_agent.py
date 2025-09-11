@@ -8,10 +8,11 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
-from langchain_openai import ChatOpenAI
 
 from ..core.config import get_settings
 from ..core.langsmith_config import LangSmithTracer, log_agent_interaction, trace_agent_method
+from ..core.llm_factory import get_llm_for_agent
+from ..core.ai_reasoning import get_ai_reasoning
 from ..database.client_mvp import get_mvp_database
 from ..database.models_mvp import AgentInteractionCreate, AgentMetricBase
 
@@ -25,11 +26,8 @@ class BaseAgent(ABC):
         self.agent_type = agent_type
         self.agent_name = agent_type  # For LangSmith tracing
         self.settings = get_settings()
-        self.llm = ChatOpenAI(
-            model=self.settings.openai_model,
-            api_key=self.settings.openai_api_key,
-            temperature=0.1
-        )
+        # Use agent-specific model from LLM factory
+        self.llm = get_llm_for_agent(agent_type, temperature=0.1)
         self._metrics: List[Dict[str, Any]] = []
         
     @abstractmethod
@@ -163,11 +161,7 @@ class BaseAgent(ABC):
                     }
                 ) as tracer:
                     if temperature is not None:
-                        llm = ChatOpenAI(
-                            model=self.settings.openai_model,
-                            api_key=self.settings.openai_api_key,
-                            temperature=temperature
-                        )
+                        llm = get_llm_for_agent(self.agent_type, temperature=temperature)
                     else:
                         llm = self.llm
                     
@@ -206,11 +200,20 @@ class BaseAgent(ABC):
         except asyncio.TimeoutError:
             raise TimeoutError(f"Agent {self.agent_type} timed out after {timeout} seconds")
     
-    def _extract_entities(self, text: str) -> Dict[str, Any]:
-        """Basic entity extraction - can be enhanced with NER"""
+    async def _extract_entities(self, text: str, entity_types: Optional[List[str]] = None) -> Dict[str, Any]:
+        """AI-powered entity extraction replacing regex patterns"""
+        try:
+            ai_reasoning = get_ai_reasoning()
+            return await ai_reasoning.extract_entities(text, entity_types)
+        except Exception as e:
+            logger.warning(f"AI entity extraction failed, using fallback: {e}")
+            return self._extract_entities_fallback(text)
+    
+    def _extract_entities_fallback(self, text: str) -> Dict[str, Any]:
+        """Fallback regex-based entity extraction"""
         entities = {}
         
-        # Simple pattern matching for common entities
+        # Simple pattern matching for common entities  
         import re
         
         # Phone numbers
@@ -239,8 +242,28 @@ class BaseAgent(ABC):
         
         return entities
     
-    def _classify_intent(self, text: str) -> str:
-        """Basic intent classification - can be enhanced with ML model"""
+    async def _classify_intent(
+        self, 
+        text: str, 
+        conversation_history: Optional[List[str]] = None,
+        customer_context: Optional[Dict[str, Any]] = None
+    ) -> str:
+        """AI-powered intent classification replacing keyword matching"""
+        try:
+            ai_reasoning = get_ai_reasoning()
+            analysis = await ai_reasoning.analyze_intent(
+                message=text,
+                conversation_history=conversation_history,
+                customer_context=customer_context,
+                industry="general"
+            )
+            return analysis.primary_intent.value
+        except Exception as e:
+            logger.warning(f"AI intent classification failed, using fallback: {e}")
+            return self._classify_intent_fallback(text)
+    
+    def _classify_intent_fallback(self, text: str) -> str:
+        """Fallback keyword-based intent classification"""
         text_lower = text.lower()
         
         # Emergency patterns
@@ -251,12 +274,12 @@ class BaseAgent(ABC):
         # Appointment patterns
         appointment_keywords = ["appointment", "schedule", "book", "meeting", "available"]
         if any(keyword in text_lower for keyword in appointment_keywords):
-            return "appointment"
+            return "appointment_booking"
         
         # Information request patterns
         info_keywords = ["what", "how", "when", "where", "who", "why", "information"]
         if any(keyword in text_lower for keyword in info_keywords):
-            return "information_request"
+            return "general_inquiry"
         
         # Complaint patterns
         complaint_keywords = ["problem", "issue", "complaint", "wrong", "error", "broken"]
@@ -265,8 +288,37 @@ class BaseAgent(ABC):
         
         return "general_inquiry"
     
-    def _analyze_sentiment(self, text: str) -> str:
-        """Basic sentiment analysis - can be enhanced with ML model"""
+    async def _analyze_sentiment(self, text: str) -> str:
+        """AI-powered sentiment analysis replacing word counting"""
+        try:
+            # Use LLM for sophisticated sentiment analysis
+            system_prompt = """Analyze the sentiment of the customer message. Consider:
+            1. Emotional tone and language
+            2. Context and implications
+            3. Satisfaction/dissatisfaction indicators
+            4. Urgency and stress levels
+            
+            Return only one word: positive, negative, or neutral"""
+            
+            messages = [
+                HumanMessage(content=f"{system_prompt}\n\nCustomer message: {text}")
+            ]
+            
+            response = await self.llm.ainvoke(messages)
+            sentiment = response.content.strip().lower()
+            
+            # Validate response
+            if sentiment in ["positive", "negative", "neutral"]:
+                return sentiment
+            else:
+                return self._analyze_sentiment_fallback(text)
+                
+        except Exception as e:
+            logger.warning(f"AI sentiment analysis failed, using fallback: {e}")
+            return self._analyze_sentiment_fallback(text)
+    
+    def _analyze_sentiment_fallback(self, text: str) -> str:
+        """Fallback word-based sentiment analysis"""
         text_lower = text.lower()
         
         positive_words = ["good", "great", "excellent", "happy", "satisfied", "thank", "appreciate"]

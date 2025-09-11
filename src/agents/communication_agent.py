@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage
 from .base_agent import BaseAgent
 from ..core.config import get_settings
 from ..core.crm_config import get_crm_config, CRMIntegrationFactory
+from ..core.ai_reasoning import get_ai_reasoning
 
 logger = logging.getLogger(__name__)
 
@@ -589,19 +590,53 @@ If you need immediate assistance, please call us directly.
             
             customer_name = state.get("customer_data", {}).get("first_name", "")
             
-            # Check if customer is asking for their contact information or wants to update it
+            # Use AI reasoning to understand customer intent instead of keyword matching
             contact_info = ""
             update_info = ""
             
-            # Check for contact info requests - USE STATE DATA ONLY (LangGraph best practice)
-            if any(keyword in customer_message.lower() for keyword in ["address", "phone", "email", "contact info", "my info"]):
-                contact_info = self._get_contact_info_from_state(state)
-                logger.info(f"Retrieved contact info from state: {bool(contact_info)}")
-            
-            # Check for contact update requests
-            if any(keyword in customer_message.lower() for keyword in ["update", "change", "correct", "fix", "new address", "wrong"]):
-                update_info = await self._check_for_contact_updates(customer_message, state.get("customer_id", ""))
-                logger.info(f"Processed contact update request: {bool(update_info)}")
+            try:
+                # Analyze customer intent with AI reasoning
+                ai_reasoning = get_ai_reasoning()
+                intent_analysis = await ai_reasoning.analyze_intent(
+                    message=customer_message,
+                    customer_context=state.get("customer_data", {}),
+                    industry=state.get("industry", "general")
+                )
+                
+                # Handle contact info requests based on AI understanding
+                if intent_analysis.primary_intent.value == "contact_info_request":
+                    contact_info = self._get_contact_info_from_state(state)
+                    logger.info(f"AI detected contact info request, retrieved from state: {bool(contact_info)}")
+                
+                # Handle contact update requests with contextual understanding
+                elif intent_analysis.primary_intent.value == "contact_info_update":
+                    # Use AI to analyze contextual updates (e.g., "I moved", "change to 9507")
+                    contextual_analysis = await ai_reasoning.analyze_contextual_update(
+                        message=customer_message,
+                        current_contact_data=state.get("customer_data", {}),
+                        conversation_context=state.get("conversation_context", [])
+                    )
+                    
+                    if not contextual_analysis.has_new_value and contextual_analysis.requires_clarification:
+                        # Handle cases like "Please update my address" without new address
+                        update_info = f"I'd be happy to update your {contextual_analysis.update_type}. " + \
+                                    " ".join(contextual_analysis.suggested_questions)
+                    else:
+                        # Handle updates with full or partial new information
+                        update_info = await self._check_for_contact_updates(customer_message, state.get("customer_id", ""), state)
+                    
+                    logger.info(f"AI detected contact update: {contextual_analysis.update_type}, has_value: {contextual_analysis.has_new_value}")
+                
+            except Exception as e:
+                logger.warning(f"AI reasoning failed, falling back to keyword matching: {e}")
+                # Fallback to original keyword matching
+                if any(keyword in customer_message.lower() for keyword in ["address", "phone", "email", "contact info", "my info"]):
+                    contact_info = self._get_contact_info_from_state(state)
+                    logger.info(f"Fallback: Retrieved contact info from state: {bool(contact_info)}")
+                
+                if any(keyword in customer_message.lower() for keyword in ["update", "change", "correct", "fix", "new address", "wrong"]):
+                    update_info = await self._check_for_contact_updates(customer_message, state.get("customer_id", ""), state)
+                    logger.info(f"Fallback: Processed contact update request: {bool(update_info)}")
             
             prompt = f"""
             Generate a helpful, professional response to this customer message:
@@ -726,13 +761,18 @@ If you need immediate assistance, please call us directly.
             return ""
     
     
-    async def _check_for_contact_updates(self, message: str, customer_id: str) -> str:
-        """Check if the message contains contact information updates and process them"""
+    async def _check_for_contact_updates(self, message: str, customer_id: str, state: Dict[str, Any] = None) -> str:
+        """Check if the message contains contact information updates and process them with context awareness"""
         try:
             if not customer_id or not self.crm_integration:
                 return ""
             
             message_lower = message.lower()
+            
+            # Get current contact data from state for context-aware updates
+            current_contact = None
+            if state and state.get("contact_data"):
+                current_contact = state["contact_data"]
             
             # Simple pattern matching for updates - this could be enhanced with NLP
             updates = {}
@@ -744,48 +784,38 @@ If you need immediate assistance, please call us directly.
             if emails:
                 updates["email"] = emails[0]  # Take first email found
             
-            # Look for address updates (enhanced patterns)
-            address_phrases = [
+            # Look for address updates with new address provided
+            address_phrases_with_data = [
                 "my address is", "address is now", "new address is", "i live at",
                 "my new address", "update my address to", "change my address to",
                 "address:", "i moved to", "current address is"
             ]
             
-            if any(phrase in message_lower for phrase in address_phrases):
-                # Extract address after these phrases
-                for phrase in address_phrases:
-                    if phrase in message_lower:
-                        address_start = message_lower.find(phrase) + len(phrase)
-                        # Extract until end of sentence or message
-                        address_text = message[address_start:].strip()
-                        if "." in address_text:
-                            address_text = address_text.split(".")[0]
-                        if address_text:
-                            # Try to parse address components
-                            parsed_address = self._parse_address_components(address_text.strip())
-                            if parsed_address:
-                                updates.update(parsed_address)
-                            else:
-                                updates["address"] = address_text.strip()
-                        break
+            # Look for address update requests (without new address provided)
+            address_update_requests = [
+                "update my address", "change my address", "modify my address",
+                "correct my address", "fix my address", "update address"
+            ]
             
-            # Look for name updates
-            if any(phrase in message_lower for phrase in ["my name is", "call me", "name is now"]):
-                for phrase in ["my name is", "call me", "name is now"]:
-                    if phrase in message_lower:
-                        name_start = message_lower.find(phrase) + len(phrase)
-                        name_text = message[name_start:].strip()
-                        if "." in name_text:
-                            name_text = name_text.split(".")[0]
-                        if " " in name_text.strip():
-                            # Split into first and last name
-                            parts = name_text.strip().split()
-                            updates["first_name"] = parts[0]
-                            if len(parts) > 1:
-                                updates["last_name"] = " ".join(parts[1:])
-                        elif name_text.strip():
-                            updates["first_name"] = name_text.strip()
-                        break
+            # Use AI to understand address update requests contextually
+            if any(phrase in message_lower for phrase in address_phrases_with_data + address_update_requests):
+                address_update = await self._ai_parse_address_update(message, current_contact)
+                if address_update:
+                    if address_update.get("needs_more_info"):
+                        return address_update["response"]
+                    else:
+                        updates.update(address_update)
+                break
+            
+            
+            # Use AI to parse any remaining contact updates (phone, email, name)
+            if not updates:  # Only if address update didn't already find something
+                ai_updates = await self._ai_parse_contact_updates(message, current_contact)
+                if ai_updates.get("updates_detected"):
+                    if ai_updates.get("needs_more_info"):
+                        return ai_updates.get("response", "Please provide the information you'd like to update.")
+                    else:
+                        updates.update(ai_updates.get("updates", {}))
             
             # If we found updates, process them via the fast function handler
             if updates:
@@ -849,3 +879,168 @@ If you need immediate assistance, please call us directly.
         except Exception as e:
             logger.error(f"Error parsing address components: {e}")
             return {}
+    
+    async def _ai_parse_address_update(self, message: str, current_contact) -> Dict[str, Any]:
+        """Use AI to intelligently parse address update requests with context"""
+        try:
+            # Build context about current address
+            current_address_info = "No current address on file"
+            if current_contact:
+                current_address = current_contact.get_formatted_address()
+                if current_address:
+                    current_address_info = f"Current address: {current_address}"
+                else:
+                    current_address_info = f"Current address components: Street: {current_contact.address1 or 'None'}, City: {current_contact.city or 'None'}, State: {current_contact.state or 'None'}, ZIP: {current_contact.postal_code or 'None'}"
+            
+            prompt = f"""
+            You are helping to parse an address update request. The customer wants to update their address information.
+            
+            {current_address_info}
+            
+            Customer message: "{message}"
+            
+            Please analyze the customer's request and respond with a JSON object containing one of these scenarios:
+            
+            SCENARIO 1 - Complete address update:
+            {{
+                "action": "update_complete",
+                "address1": "full street address",
+                "city": "city name", 
+                "state": "state abbreviation",
+                "postalCode": "zip code"
+            }}
+            
+            SCENARIO 2 - Partial address update (use current address as base):
+            {{
+                "action": "update_partial",
+                "address1": "updated street address (if changed)",
+                "city": "updated city (if changed)",
+                "state": "updated state (if changed)", 
+                "postalCode": "updated zip code (if changed)"
+            }}
+            
+            SCENARIO 3 - Need more information:
+            {{
+                "action": "need_info",
+                "needs_more_info": true,
+                "response": "I can help you update your address! Please provide..."
+            }}
+            
+            Examples of context-aware parsing:
+            - "update to 9507" (when current is "9505 Main St") → only change house number to 9507
+            - "change to Oak Street" → keep house number, change street name
+            - "new zip is 22150" → keep everything, change only ZIP
+            - "I moved to Arlington" → keep street, change city to Arlington
+            - "update my address" (no new info) → ask for complete new address
+            
+            Be smart about context - if they reference part of an address, update only that part while keeping the rest.
+            """
+            
+            messages = [HumanMessage(content=prompt)]
+            ai_response = await self._call_llm(messages, temperature=0.3)
+            
+            # Parse JSON response
+            import json
+            try:
+                result = json.loads(ai_response)
+                
+                if result.get("action") == "need_info":
+                    return {
+                        "needs_more_info": True,
+                        "response": result.get("response", "Please provide your complete new address.")
+                    }
+                elif result.get("action") in ["update_complete", "update_partial"]:
+                    # Convert to GHL format
+                    updates = {}
+                    if result.get("address1"):
+                        updates["address1"] = result["address1"]
+                    if result.get("city"):
+                        updates["city"] = result["city"]
+                    if result.get("state"):
+                        updates["state"] = result["state"]
+                    if result.get("postalCode"):
+                        updates["postalCode"] = result["postalCode"]
+                    
+                    logger.info(f"AI parsed address update: {updates}")
+                    return updates
+                
+            except json.JSONDecodeError:
+                logger.warning(f"Could not parse AI address response as JSON: {ai_response}")
+                # Fall back to asking for more info
+                return {
+                    "needs_more_info": True,
+                    "response": "I can help you update your address! Please provide your new address in the format: street, city, state zip code. For example: '123 Main Street, Springfield, VA 22150'"
+                }
+            
+        except Exception as e:
+            logger.error(f"Error in AI address parsing: {e}")
+            
+        return None
+    
+    async def _ai_parse_contact_updates(self, message: str, current_contact) -> Dict[str, Any]:
+        """Use AI to intelligently parse any contact update requests"""
+        try:
+            # Build context about current contact info
+            contact_context = "No current contact info available"
+            if current_contact:
+                contact_context = f"""Current contact information:
+                Name: {current_contact.get_display_name()}
+                Phone: {current_contact.phone or 'None'}
+                Email: {current_contact.email or 'None'}
+                Address: {current_contact.get_formatted_address() or 'None'}"""
+            
+            prompt = f"""
+            You are helping to parse a contact information update request from a customer.
+            
+            {contact_context}
+            
+            Customer message: "{message}"
+            
+            Please analyze what the customer wants to update and respond with a JSON object:
+            
+            {{
+                "updates_detected": true/false,
+                "updates": {{
+                    "phone": "new phone number (if updating phone)",
+                    "email": "new email (if updating email)", 
+                    "first_name": "new first name (if updating name)",
+                    "last_name": "new last name (if updating name)",
+                    "address1": "new street address (if updating address)",
+                    "city": "new city (if updating address)",
+                    "state": "new state (if updating address)",
+                    "postalCode": "new zip code (if updating address)"
+                }},
+                "needs_more_info": true/false,
+                "response": "message to send back to customer (if needs more info or confirming update)"
+            }}
+            
+            Be smart about context:
+            - If they give partial info (like just a house number), use their current address as context
+            - If they mention updating something but don't provide new info, ask for it
+            - Extract phone numbers, emails, and address components intelligently
+            - Handle casual language like "change my number to..." or "I moved to..."
+            
+            Only include fields in "updates" that are actually being changed.
+            """
+            
+            messages = [HumanMessage(content=prompt)]
+            ai_response = await self._call_llm(messages, temperature=0.3)
+            
+            # Parse JSON response
+            import json
+            try:
+                result = json.loads(ai_response)
+                logger.info(f"AI parsed contact updates: {result}")
+                return result
+                
+            except json.JSONDecodeError:
+                logger.warning(f"Could not parse AI contact update response as JSON: {ai_response}")
+                
+        except Exception as e:
+            logger.error(f"Error in AI contact update parsing: {e}")
+            
+        return {
+            "updates_detected": False,
+            "needs_more_info": False,
+            "response": ""
+        }

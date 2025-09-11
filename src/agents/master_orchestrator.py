@@ -9,6 +9,7 @@ from typing import Any, Dict
 from langchain_core.messages import HumanMessage
 
 from .base_agent import BaseAgent
+from ..core.ai_reasoning import get_ai_reasoning
 
 logger = logging.getLogger(__name__)
 
@@ -169,53 +170,123 @@ Respond with clear, actionable routing decisions."""
             })
     
     async def _check_emergency(self, state: Dict[str, Any]) -> bool:
-        """Quick emergency detection"""
-        message = state.get("current_message", "").lower()
+        """AI-powered emergency detection replacing keyword matching"""
+        message = state.get("current_message", "")
         
-        emergency_keywords = [
-            "emergency", "urgent", "help", "crisis", "911", "ambulance",
-            "police", "fire", "danger", "threat", "medical", "accident",
-            "hurt", "injured", "bleeding", "pain", "can't breathe"
-        ]
-        
-        # Check for emergency keywords
-        for keyword in emergency_keywords:
-            if keyword in message:
+        try:
+            ai_reasoning = get_ai_reasoning()
+            emergency_assessment = await ai_reasoning.assess_emergency(
+                message=message,
+                context=state.get("customer_data", {}),
+                industry=state.get("industry", "general")
+            )
+            
+            # Consider urgent or life-threatening as emergency
+            is_emergency = emergency_assessment.level.value in ["life_threatening", "urgent"]
+            
+            logger.info(f"AI emergency assessment: {emergency_assessment.level.value} (confidence: {emergency_assessment.confidence})")
+            
+            return is_emergency
+            
+        except Exception as e:
+            logger.warning(f"AI emergency detection failed, using fallback: {e}")
+            # Fallback to keyword matching
+            message_lower = message.lower()
+            emergency_keywords = [
+                "emergency", "urgent", "help", "crisis", "911", "ambulance",
+                "police", "fire", "danger", "threat", "medical", "accident",
+                "hurt", "injured", "bleeding", "pain", "can't breathe"
+            ]
+            
+            # Check for emergency keywords
+            for keyword in emergency_keywords:
+                if keyword in message_lower:
+                    return True
+            
+            # Check priority level if already set
+            if state.get("priority_level", 3) >= 5:
                 return True
-        
-        # Check priority level if already set
-        if state.get("priority_level", 3) >= 5:
-            return True
-        
-        return False
+            
+            return False
     
     async def _analyze_request(self, state: Dict[str, Any]) -> Dict[str, Any]:
-        """Analyze the request for routing and prioritization"""
+        """AI-powered request analysis replacing hard-coded rules"""
         message = state.get("current_message", "")
         channel = state.get("channel", "")
         
-        # Basic intent classification
-        intent = self._classify_intent(message)
-        
-        # Determine priority based on intent and content
-        priority = self._determine_priority(message, intent, channel)
-        
-        # Check if followup will be required
-        requires_followup = self._requires_followup(message, intent)
-        
-        # LLM analysis for complex cases
-        llm_analysis = await self._llm_analyze_request(state)
-        
-        return {
-            "intent": intent,
-            "priority": priority,
-            "requires_followup": requires_followup,
-            "sentiment": self._analyze_sentiment(message),
-            "entities": self._extract_entities(message),
-            "llm_analysis": llm_analysis,
-            "channel": channel,
-            "complexity": self._assess_complexity(message, intent)
-        }
+        try:
+            ai_reasoning = get_ai_reasoning()
+            
+            # Get comprehensive AI analysis
+            intent_analysis = await ai_reasoning.analyze_intent(
+                message=message,
+                conversation_history=state.get("conversation_context", []),
+                customer_context=state.get("customer_data", {}),
+                industry=state.get("industry", "general")
+            )
+            
+            # Extract entities with AI
+            entities = await ai_reasoning.extract_entities(message)
+            
+            # Assess emergency/priority level
+            emergency_assessment = await ai_reasoning.assess_emergency(
+                message=message,
+                context=state.get("customer_data", {}),
+                industry=state.get("industry", "general")
+            )
+            
+            # Convert emergency level to priority score
+            priority_map = {
+                "life_threatening": 5,
+                "urgent": 4,
+                "high_priority": 3,
+                "routine": 2
+            }
+            priority = priority_map.get(emergency_assessment.level.value, 2)
+            
+            # Determine if followup required based on intent
+            followup_intents = [
+                "appointment_booking", "complaint", "service_inquiry", 
+                "contact_info_update", "emergency"
+            ]
+            requires_followup = intent_analysis.primary_intent.value in followup_intents
+            
+            # Get sentiment analysis
+            sentiment_analysis = await self._analyze_sentiment(message)
+            
+            return {
+                "intent": intent_analysis.primary_intent.value,
+                "secondary_intents": [intent.value for intent in intent_analysis.secondary_intents],
+                "priority": priority,
+                "urgency_level": intent_analysis.urgency_level,
+                "requires_followup": requires_followup,
+                "sentiment": sentiment_analysis,
+                "entities": entities,
+                "emergency_assessment": {
+                    "level": emergency_assessment.level.value,
+                    "confidence": emergency_assessment.confidence,
+                    "reasoning": emergency_assessment.reasoning
+                },
+                "channel": channel,
+                "confidence": intent_analysis.confidence,
+                "ai_reasoning": intent_analysis.reasoning
+            }
+            
+        except Exception as e:
+            logger.warning(f"AI request analysis failed, using fallback: {e}")
+            # Fallback to original methods
+            intent = await self._classify_intent(message)
+            priority = self._determine_priority_fallback(message, intent, channel)
+            
+            return {
+                "intent": intent,
+                "priority": priority,
+                "requires_followup": self._requires_followup_fallback(message, intent),
+                "sentiment": await self._analyze_sentiment(message),
+                "entities": await self._extract_entities(message),
+                "channel": channel,
+                "complexity": self._assess_complexity_fallback(message, intent)
+            }
     
     def _determine_priority(self, message: str, intent: str, channel: str) -> int:
         """Determine request priority (1-5, 5 being highest)"""
@@ -411,3 +482,45 @@ Respond with clear, actionable routing decisions."""
                     "error": str(e)
                 }
             }
+    
+    # Fallback methods for when AI reasoning fails
+    def _determine_priority_fallback(self, message: str, intent: str, channel: str) -> int:
+        """Fallback priority determination using keywords"""
+        message_lower = message.lower()
+        
+        # High priority keywords
+        high_priority_keywords = ["urgent", "asap", "immediately", "now", "today"]
+        if any(keyword in message_lower for keyword in high_priority_keywords):
+            return 4
+        
+        # Emergency intents get highest priority
+        if intent == "emergency":
+            return 5
+        
+        # Appointments and complaints get medium priority
+        if intent in ["appointment_booking", "complaint"]:
+            return 3
+        
+        # Default priority
+        return 2
+    
+    def _requires_followup_fallback(self, message: str, intent: str) -> bool:
+        """Fallback followup determination"""
+        followup_intents = ["appointment_booking", "complaint", "service_inquiry", "contact_info_update", "emergency"]
+        return intent in followup_intents
+    
+    def _assess_complexity_fallback(self, message: str, intent: str) -> str:
+        """Fallback complexity assessment"""
+        message_lower = message.lower()
+        
+        # Complex indicators
+        complex_indicators = ["how do i", "what should i", "can you help", "multiple", "several"]
+        if any(indicator in message_lower for indicator in complex_indicators):
+            return "complex"
+        
+        # Simple question words indicate moderate complexity
+        question_words = ["what", "how", "why", "when", "where", "which"]
+        if any(word in message_lower for word in question_words):
+            return "moderate"
+        
+        return "simple"
