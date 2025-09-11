@@ -589,40 +589,29 @@ Industry-specific considerations:
             logger.info(f"Processing post-call for {state.get('call_id')} - Transcript: {len(transcript)} chars")
             
             # Let AI analyze the call and decide on follow-up message (ALWAYS send SMS)
+            customer_name = structured_data.get('customer', {}).get('name', 'Customer')
+            call_outcome = structured_data.get('call_outcome', 'call completed')
+            appointment_info = structured_data.get('appointment', {})
+            
+            # Simplified prompt for more reliable JSON response
             analysis_prompt = f"""
-            Based on this completed voice call, craft an appropriate follow-up SMS message.
+            Create a follow-up SMS for this customer call:
             
-            CALL SUMMARY: {summary}
+            Customer: {customer_name}
+            Call Outcome: {call_outcome}
+            Summary: {summary[:200]}...
             
-            STRUCTURED DATA:
-            - Customer: {structured_data.get('customer', {})}
-            - Service Request: {structured_data.get('service_request', {})}
-            - Appointment: {structured_data.get('appointment', {})}
-            - Call Outcome: {structured_data.get('call_outcome', '')}
-            - Additional Info: {structured_data.get('additional_info', {})}
+            Rules:
+            1. Always send SMS (send_sms: true)
+            2. Keep message under 160 characters
+            3. Thank them for calling TN Standard
+            4. Reference what was discussed
             
-            FULL TRANSCRIPT: {transcript}
-            
-            Craft a personalized follow-up SMS message that:
-            1. Thanks them for calling TN Standard
-            2. References what was discussed (appointment scheduled, service discussed, etc.)
-            3. Provides next steps or reassurance
-            4. Keeps it under 160 characters and professional yet friendly
-            
-            Consider:
-            - Was an appointment scheduled? (confirm it)
-            - Was it an emergency? (reassure quick response)
-            - Did customer ask for information? (provide or reference)
-            - What would provide the best customer experience?
-            
-            IMPORTANT: We ALWAYS send a follow-up SMS after every call to maintain excellent customer service.
-            
-            Respond in JSON format:
+            Respond with ONLY this JSON format:
             {{
                 "send_sms": true,
-                "sms_message": "your message here if send_sms is true",
-                "reasoning": "why you made this decision",
-                "other_actions": ["any other actions needed"]
+                "sms_message": "Hi {customer_name}! Thanks for calling TN Standard. [personalized message based on call]",
+                "reasoning": "Brief reason for this message"
             }}
             """
             
