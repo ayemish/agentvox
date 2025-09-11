@@ -592,6 +592,8 @@ Your tone should be:
         """Get customer's appointments from GHL (real appointments)"""
         
         try:
+            logger.info(f"🔍 APPOINTMENT AGENT: Starting appointment lookup for {customer_id}")
+            
             # Initialize GHL integration to get real appointments
             from ..integrations.ghl_integration import GHLIntegration
             from ..core.crm_config import get_crm_config
@@ -600,14 +602,27 @@ Your tone should be:
             ghl_integration = GHLIntegration(ghl_config)
             
             # Authenticate with GHL
+            logger.info(f"🔐 APPOINTMENT AGENT: Authenticating with GHL...")
             auth_success = await ghl_integration.authenticate()
             if not auth_success:
-                logger.error("Failed to authenticate with GHL for appointment lookup")
+                logger.error("❌ APPOINTMENT AGENT: Failed to authenticate with GHL for appointment lookup")
                 return []
             
+            logger.info(f"✅ APPOINTMENT AGENT: GHL authentication successful")
+            
             # Get real appointments from GHL
+            logger.info(f"📞 APPOINTMENT AGENT: Calling GHL API for appointments...")
             appointments = await ghl_integration.get_contact_appointments(customer_id)
-            logger.info(f"Found {len(appointments)} appointments in GHL for contact {customer_id}")
+            logger.info(f"📊 APPOINTMENT AGENT: Received {len(appointments)} appointments from GHL")
+            
+            if appointments:
+                logger.info(f"📋 APPOINTMENT AGENT: Sample appointment: {appointments[0]}")
+                
+                # Log each appointment for debugging
+                for i, apt in enumerate(appointments):
+                    logger.info(f"📝 APPOINTMENT AGENT: Appointment {i+1}: ID={apt.get('id')}, Status={apt.get('appointmentStatus', apt.get('status'))}, StartTime={apt.get('startTime')}")
+            else:
+                logger.warning(f"📭 APPOINTMENT AGENT: No appointments returned from GHL for contact {customer_id}")
             
             # Close GHL connection
             await ghl_integration.close()
@@ -615,7 +630,9 @@ Your tone should be:
             return appointments
             
         except Exception as e:
-            logger.error(f"Failed to get customer appointments from GHL: {e}")
+            logger.error(f"💥 APPOINTMENT AGENT: Exception getting appointments from GHL: {e}")
+            import traceback
+            logger.error(f"📍 APPOINTMENT AGENT: Full traceback: {traceback.format_exc()}")
             return []
     
     async def _generate_appointment_response(
