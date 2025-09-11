@@ -588,6 +588,20 @@ If you need immediate assistance, please call us directly.
             
             customer_name = state.get("customer_data", {}).get("first_name", "")
             
+            # Check if customer is asking for their contact information or wants to update it
+            contact_info = ""
+            update_info = ""
+            
+            # Check for contact info requests
+            if any(keyword in customer_message.lower() for keyword in ["address", "phone", "email", "contact info", "my info"]):
+                contact_info = await self._get_customer_contact_info(state.get("customer_id", ""))
+                logger.info(f"Retrieved contact info for user request: {bool(contact_info)}")
+            
+            # Check for contact update requests
+            if any(keyword in customer_message.lower() for keyword in ["update", "change", "correct", "fix", "new address", "wrong"]):
+                update_info = await self._check_for_contact_updates(customer_message, state.get("customer_id", ""))
+                logger.info(f"Processed contact update request: {bool(update_info)}")
+            
             prompt = f"""
             Generate a helpful, professional response to this customer message:
             
@@ -595,6 +609,8 @@ If you need immediate assistance, please call us directly.
             Customer name: {customer_name}
             Intent: {intent}
             Sentiment: {sentiment}
+            Contact Information: {contact_info if contact_info else "Not requested"}
+            Contact Update Result: {update_info if update_info else "No updates"}
             
             The response should:
             1. Acknowledge the customer's message
@@ -602,10 +618,12 @@ If you need immediate assistance, please call us directly.
             3. Be helpful and solution-focused
             4. Maintain a professional but friendly tone
             5. Use the customer's name if available
+            6. If contact information was retrieved, provide it clearly to the customer
+            7. If contact updates were processed, confirm what was updated
             
-            IMPORTANT: If the customer is asking about their own appointments, you CAN and SHOULD 
-            provide their appointment information. There are no privacy restrictions for customers 
-            asking about their own data.
+            IMPORTANT: If the customer is asking about their own appointments or contact information,
+            you CAN and SHOULD provide their data. There are no privacy restrictions for customers 
+            asking about their own information. You can also update their contact information when requested.
             
             Keep it concise but complete.
             """
@@ -629,3 +647,139 @@ If you need immediate assistance, please call us directly.
             "channel": state.get("channel", "voice"),
             "requires_manual_followup": True
         }
+    
+    async def _get_customer_contact_info(self, customer_id: str) -> str:
+        """Retrieve customer contact information from GHL"""
+        try:
+            if not customer_id or not self.crm_integration:
+                return ""
+            
+            # Get contact information from GHL
+            contact = await self.crm_integration.get_contact(customer_id)
+            if not contact:
+                return ""
+            
+            # Format contact information for display
+            info_parts = []
+            
+            if contact.get("firstName") or contact.get("lastName"):
+                name = f"{contact.get('firstName', '')} {contact.get('lastName', '')}".strip()
+                info_parts.append(f"Name: {name}")
+            
+            if contact.get("phone"):
+                info_parts.append(f"Phone: {contact.get('phone')}")
+            
+            if contact.get("email"):
+                info_parts.append(f"Email: {contact.get('email')}")
+            
+            # Get address from GHL contact
+            address = self._format_address_from_contact(contact)
+            if address:
+                info_parts.append(f"Address: {address}")
+            
+            return "; ".join(info_parts) if info_parts else ""
+            
+        except Exception as e:
+            logger.error(f"Error retrieving customer contact info: {e}")
+            return ""
+    
+    def _format_address_from_contact(self, contact: Dict[str, Any]) -> str:
+        """Format address from GHL contact data"""
+        try:
+            address_parts = []
+            
+            # Check various address fields that GHL might use
+            address1 = contact.get("address1", contact.get("address", ""))
+            if address1:
+                address_parts.append(address1)
+            
+            city = contact.get("city", "")
+            state = contact.get("state", "")
+            zip_code = contact.get("postalCode", contact.get("zipCode", ""))
+            
+            if city or state or zip_code:
+                location = f"{city}, {state} {zip_code}".strip(", ")
+                if location:
+                    address_parts.append(location)
+            
+            return ", ".join(address_parts)
+            
+        except Exception as e:
+            logger.error(f"Error formatting address: {e}")
+            return ""
+    
+    async def _check_for_contact_updates(self, message: str, customer_id: str) -> str:
+        """Check if the message contains contact information updates and process them"""
+        try:
+            if not customer_id or not self.crm_integration:
+                return ""
+            
+            message_lower = message.lower()
+            
+            # Simple pattern matching for updates - this could be enhanced with NLP
+            updates = {}
+            
+            # Look for email updates
+            import re
+            email_pattern = r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b'
+            emails = re.findall(email_pattern, message)
+            if emails:
+                updates["email"] = emails[0]  # Take first email found
+            
+            # Look for address updates (simple patterns)
+            if any(phrase in message_lower for phrase in ["my address is", "address is now", "new address", "live at"]):
+                # Extract address after these phrases
+                for phrase in ["my address is", "address is now", "new address is", "i live at"]:
+                    if phrase in message_lower:
+                        address_start = message_lower.find(phrase) + len(phrase)
+                        # Extract until end of sentence or message
+                        address_text = message[address_start:].strip()
+                        if "." in address_text:
+                            address_text = address_text.split(".")[0]
+                        if address_text:
+                            updates["address"] = address_text.strip()
+                        break
+            
+            # Look for name updates
+            if any(phrase in message_lower for phrase in ["my name is", "call me", "name is now"]):
+                for phrase in ["my name is", "call me", "name is now"]:
+                    if phrase in message_lower:
+                        name_start = message_lower.find(phrase) + len(phrase)
+                        name_text = message[name_start:].strip()
+                        if "." in name_text:
+                            name_text = name_text.split(".")[0]
+                        if " " in name_text.strip():
+                            # Split into first and last name
+                            parts = name_text.strip().split()
+                            updates["first_name"] = parts[0]
+                            if len(parts) > 1:
+                                updates["last_name"] = " ".join(parts[1:])
+                        elif name_text.strip():
+                            updates["first_name"] = name_text.strip()
+                        break
+            
+            # If we found updates, process them via the fast function handler
+            if updates:
+                # Get current contact to get phone number
+                contact = await self.crm_integration.get_contact(customer_id)
+                if contact and contact.get("phone"):
+                    # Import the fast function handler
+                    from ..services.vapi.fast_function_handlers import FastFunctionHandlers
+                    handler = FastFunctionHandlers()
+                    
+                    # Add phone to updates for lookup
+                    updates["phone"] = contact["phone"]
+                    
+                    # Call the update function
+                    result = await handler.handle_update_contact_info_fast(updates, "sms-update")
+                    
+                    if result.get("success"):
+                        return result.get("message", "Contact information updated successfully!")
+                    else:
+                        return f"Update failed: {result.get('error', 'Unknown error')}"
+            
+            return ""
+            
+        except Exception as e:
+            logger.error(f"Error processing contact updates: {e}")
+            return ""

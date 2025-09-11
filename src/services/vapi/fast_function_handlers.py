@@ -27,7 +27,8 @@ class FastVAPIFunctionHandler:
             "book_appointment": self.handle_book_appointment_fast,
             "reschedule_appointment": self.handle_reschedule_appointment_fast,
             "cancel_appointment": self.handle_cancel_appointment_fast,
-            "update_lead_info": self.handle_update_lead_info_fast
+            "update_lead_info": self.handle_update_lead_info_fast,
+            "update_contact_info": self.handle_update_contact_info_fast
         }
         # Initialize GHL integration
         self._ghl_integration = None
@@ -737,9 +738,23 @@ class FastVAPIFunctionHandler:
             # Prepare update data
             update_data = {}
             
-            # Extract update fields
+            # Extract update fields - support all contact information
+            if parameters.get("first_name"):
+                update_data["firstName"] = parameters["first_name"]
+            if parameters.get("last_name"):
+                update_data["lastName"] = parameters["last_name"]
             if parameters.get("email"):
                 update_data["email"] = parameters["email"]
+            if parameters.get("phone"):
+                update_data["phone"] = parameters["phone"]
+            if parameters.get("address"):
+                update_data["address1"] = parameters["address"]
+            if parameters.get("city"):
+                update_data["city"] = parameters["city"]
+            if parameters.get("state"):
+                update_data["state"] = parameters["state"]
+            if parameters.get("zip_code"):
+                update_data["postalCode"] = parameters["zip_code"]
             if parameters.get("notes"):
                 # Append to existing notes
                 existing_contact = await self._ghl_integration.get_contact(contact_id)
@@ -772,6 +787,94 @@ class FastVAPIFunctionHandler:
         except Exception as e:
             logger.error(f"Fast lead update failed: {e}")
             return {"success": False, "error": "Unable to update lead"}
+    
+    async def handle_update_contact_info_fast(self, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
+        """Update contact information by phone number - user-friendly version"""
+        try:
+            phone = parameters.get("phone", "")
+            
+            if not phone:
+                return {"success": False, "error": "Phone number is required to update contact info"}
+            
+            # Initialize GHL integration if needed
+            if not self._ghl_integration:
+                from ...integrations.ghl_integration import GHLIntegration
+                from ...core.crm_config import get_crm_config
+                
+                ghl_config = get_crm_config("ghl")
+                if not ghl_config:
+                    return {"success": False, "error": "GHL configuration not found"}
+                
+                self._ghl_integration = GHLIntegration(ghl_config)
+                auth_success = await self._ghl_integration.authenticate()
+                if not auth_success:
+                    return {"success": False, "error": "Unable to connect to GHL"}
+            
+            # Find contact by phone first
+            contact_data = await self._lookup_contact_by_phone(phone)
+            
+            if not contact_data or not contact_data.get("ghl_contact_id"):
+                return {
+                    "success": False,
+                    "error": "Contact not found. Please provide a phone number on file."
+                }
+            
+            contact_id = contact_data["ghl_contact_id"]
+            logger.info(f"FAST: Updating contact info for {contact_id} via phone {phone} - Call: {call_id}")
+            
+            # Prepare update data
+            update_data = {}
+            updated_fields = []
+            
+            # Map user-friendly field names to GHL format
+            field_mapping = {
+                "first_name": ("firstName", "First Name"),
+                "last_name": ("lastName", "Last Name"), 
+                "email": ("email", "Email"),
+                "new_phone": ("phone", "Phone"),  # new_phone to avoid conflict with lookup phone
+                "address": ("address1", "Address"),
+                "city": ("city", "City"),
+                "state": ("state", "State"),
+                "zip_code": ("postalCode", "ZIP Code"),
+                "zip": ("postalCode", "ZIP Code"),  # Alternative name
+                "postal_code": ("postalCode", "ZIP Code")  # Alternative name
+            }
+            
+            for user_field, (ghl_field, display_name) in field_mapping.items():
+                if parameters.get(user_field):
+                    update_data[ghl_field] = parameters[user_field]
+                    updated_fields.append(display_name)
+            
+            # Handle notes specially - append instead of replace
+            if parameters.get("notes"):
+                existing_contact = await self._ghl_integration.get_contact(contact_id)
+                existing_notes = existing_contact.get("notes", "") if existing_contact else ""
+                new_note = f"Updated via call {call_id}: {parameters['notes']}"
+                update_data["notes"] = f"{existing_notes}\n\n{new_note}" if existing_notes else new_note
+                updated_fields.append("Notes")
+            
+            # Update contact in GHL
+            if update_data:
+                result = await self._ghl_integration.update_contact(contact_id, update_data)
+                
+                if result:
+                    return {
+                        "success": True,
+                        "message": f"Contact information updated successfully! Updated: {', '.join(updated_fields)}",
+                        "updated_fields": updated_fields,
+                        "contact_id": contact_id
+                    }
+                else:
+                    return {"success": False, "error": "Failed to update contact in GHL"}
+            else:
+                return {
+                    "success": False,
+                    "error": "No valid update fields provided. Supported fields: first_name, last_name, email, new_phone, address, city, state, zip_code, notes"
+                }
+            
+        except Exception as e:
+            logger.error(f"Fast contact info update failed: {e}")
+            return {"success": False, "error": f"Unable to update contact info: {str(e)}"}
     
     async def _lookup_contact_by_phone(self, phone: str) -> Optional[Dict[str, Any]]:
         """Look up contact in CRM by phone number"""
