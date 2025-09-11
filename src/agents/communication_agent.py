@@ -228,13 +228,17 @@ Your tone should adapt to:
         if appointment_data and appointment_data.get("result", {}).get("message"):
             # Use the appointment agent's personalized response
             base_message = appointment_data["result"]["message"]
+            logger.info(f"Using appointment agent response: {base_message[:100]}...")
         else:
-            # Get base response from other agents or generate new
+            # Check for any response from previous agents
             base_response = state.get("response", {})
             if isinstance(base_response, dict) and base_response.get("message"):
                 base_message = base_response["message"]
+                logger.info(f"Using previous agent response: {base_message[:100]}...")
             else:
+                # Only fall back to LLM generation if no other response available
                 base_message = await self._generate_base_message(state)
+                logger.info(f"Generated new LLM response: {base_message[:100]}...")
         
         # Adapt message for different channels
         content = {}
@@ -574,18 +578,26 @@ If you need immediate assistance, please call us directly.
             intent = state.get("intent", "")
             sentiment = state.get("sentiment", "neutral")
             
+            customer_name = state.get("customer_data", {}).get("first_name", "")
+            
             prompt = f"""
             Generate a helpful, professional response to this customer message:
             
             Customer message: "{customer_message}"
+            Customer name: {customer_name}
             Intent: {intent}
             Sentiment: {sentiment}
             
             The response should:
             1. Acknowledge the customer's message
-            2. Address their specific need or concern
+            2. Address their specific need or concern  
             3. Be helpful and solution-focused
             4. Maintain a professional but friendly tone
+            5. Use the customer's name if available
+            
+            IMPORTANT: If the customer is asking about their own appointments, you CAN and SHOULD 
+            provide their appointment information. There are no privacy restrictions for customers 
+            asking about their own data.
             
             Keep it concise but complete.
             """
