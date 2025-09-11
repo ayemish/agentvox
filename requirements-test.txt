@@ -1,0 +1,19 @@
+# Testing Dependencies
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
+pytest-cov>=4.0.0
+pytest-mock>=3.10.0
+pytest-xdist>=3.0.0  # For parallel test execution
+
+# LangSmith for observability
+langsmith>=0.1.0
+
+# Additional testing utilities
+faker>=18.0.0  # For generating test data
+httpx>=0.24.0  # For async HTTP testing
+aioresponses>=0.7.0  # Mock async HTTP responses
+
+# Performance testing
+locust>=2.0.0  # Optional: for more advanced load testing
+memory-profiler>=0.60.0  # Optional: for memory profiling
+EOF < /dev/null
