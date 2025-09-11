@@ -201,12 +201,27 @@ Industry-specific considerations:
         phone = state.get("phone_number", "")
         
         try:
-            # Search for existing contact by phone
-            search_results = await self.crm_integration.search_contacts({"phone": phone})
+            # Use the same working contact lookup method from FastVAPIFunctionHandler
+            from ..services.vapi.fast_function_handlers import FastVAPIFunctionHandler
             
-            if search_results:
-                logger.info(f"Found existing CRM contact for phone {phone}")
-                return search_results[0]
+            handler = FastVAPIFunctionHandler()
+            contact_result = await handler._lookup_contact_by_phone(phone)
+            
+            if contact_result and contact_result.get("found"):
+                logger.info(f"Found existing CRM contact for phone {phone}: {contact_result.get('first_name')} {contact_result.get('last_name')}")
+                
+                # Convert the FastVAPIFunctionHandler format to CRM agent format
+                return {
+                    "customer_id": contact_result.get("ghl_contact_id"),
+                    "first_name": contact_result.get("first_name", ""),
+                    "last_name": contact_result.get("last_name", ""),
+                    "email": contact_result.get("email", ""),
+                    "phone": contact_result.get("phone", phone),
+                    "ghl_contact_id": contact_result.get("ghl_contact_id"),
+                    "tags": [],  # Will be populated from GHL if needed
+                    "notes": contact_result.get("notes", ""),
+                    "source": "existing_customer"
+                }
             
             logger.info(f"No existing contact found for phone {phone}, creating new")
             
