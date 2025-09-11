@@ -610,6 +610,13 @@ class GHLIntegration(CRMIntegration):
         data["lastName"] = contact_data.get("lastName")
         data["name"] = contact_data.get("name") or f"{contact_data.get('firstName', '')} {contact_data.get('lastName', '')}".strip()
         
+        # Map address fields
+        data["address1"] = contact_data.get("address1")
+        data["city"] = contact_data.get("city") 
+        data["state"] = contact_data.get("state")
+        data["postalCode"] = contact_data.get("postalCode")
+        data["country"] = contact_data.get("country")
+        
         # Legacy format for backward compatibility
         field_mapping = self.config.field_mapping
         if not data["id"]:
