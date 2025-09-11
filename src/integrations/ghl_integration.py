@@ -356,6 +356,7 @@ class GHLIntegration(CRMIntegration):
     async def get_contact_appointments(self, contact_id: str) -> List[Dict[str, Any]]:
         """Get appointments for a specific contact using GHL API"""
         try:
+            logger.info(f"🔍 Starting appointment lookup for contact: {contact_id}")
             session = await self._get_session()
             headers = {
                 "Authorization": f"Bearer {self.access_token}",
@@ -364,37 +365,74 @@ class GHLIntegration(CRMIntegration):
             }
             
             # Use the correct GHL API endpoint for contact appointments
+            # Per GHL API docs: GET /contacts/{contactId}/appointments
             url = f"{self.config.endpoints.base_url}/contacts/{contact_id}/appointments"
+            logger.info(f"📍 Making GHL API request to: {url}")
             
             async with session.get(url, headers=headers) as response:
+                logger.info(f"📊 GHL API response status: {response.status}")
                 if response.status == 200:
                     result = await response.json()
-                    logger.info(f"Retrieved appointments for contact {contact_id}: {result}")
+                    logger.info(f"📋 Raw GHL API response: {result}")
                     
                     # GHL returns appointments as "events" in the API response
                     if isinstance(result, list):
                         appointments = result
+                        logger.info(f"✅ Found appointments as direct list: {len(appointments)} items")
                     elif isinstance(result, dict) and "events" in result:
                         appointments = result["events"]
+                        logger.info(f"✅ Found appointments in 'events' key: {len(appointments)} items")
                     elif isinstance(result, dict) and "appointments" in result:
                         appointments = result["appointments"]
+                        logger.info(f"✅ Found appointments in 'appointments' key: {len(appointments)} items")
                     else:
                         appointments = []
+                        logger.warning(f"❌ No appointments found in response. Response keys: {list(result.keys()) if isinstance(result, dict) else 'Not a dict'}")
                     
-                    logger.info(f"Found {len(appointments)} appointments for contact: {contact_id}")
-                    return [self._map_appointment_from_ghl(apt) for apt in appointments]
+                    logger.info(f"🎯 Total appointments found: {len(appointments)}")
+                    
+                    if appointments:
+                        logger.info(f"📝 Sample appointment structure: {appointments[0]}")
+                        try:
+                            mapped_appointments = []
+                            for i, apt in enumerate(appointments):
+                                logger.info(f"🔄 Mapping appointment {i+1}/{len(appointments)}: {apt.get('id', 'No ID')}")
+                                try:
+                                    mapped = self._map_appointment_from_ghl(apt)
+                                    mapped_appointments.append(mapped)
+                                    logger.info(f"✅ Mapped appointment {i+1}: {mapped.get('id', 'No ID')} - {mapped.get('appointmentStatus', 'No Status')}")
+                                except Exception as single_mapping_error:
+                                    logger.error(f"❌ Error mapping single appointment {i+1}: {single_mapping_error}")
+                                    # Use raw appointment as fallback for this one
+                                    mapped_appointments.append(apt)
+                                    logger.info(f"🔄 Using raw appointment {i+1} as fallback")
+                            
+                            logger.info(f"🎉 Successfully processed {len(mapped_appointments)} appointments")
+                            return mapped_appointments
+                        except Exception as mapping_error:
+                            logger.error(f"❌ Error in appointment mapping loop: {mapping_error}")
+                            logger.error(f"🔍 Returning raw appointments as complete fallback")
+                            return appointments
+                    else:
+                        logger.info(f"📭 No appointments returned for contact {contact_id}")
+                        return []
                 else:
                     error_text = await response.text()
-                    logger.error(f"Failed to get contact appointments: {response.status} - {error_text}")
+                    logger.error(f"❌ GHL API failed: {response.status} - {error_text}")
                     return []
                     
         except Exception as e:
-            logger.error(f"Error getting contact appointments {contact_id}: {e}")
+            logger.error(f"💥 Exception in get_contact_appointments for {contact_id}: {e}")
+            import traceback
+            logger.error(f"📍 Full traceback: {traceback.format_exc()}")
             return []
     
     def _map_appointment_from_ghl(self, ghl_appointment: Dict[str, Any]) -> Dict[str, Any]:
         """Map GHL appointment format to standard appointment format"""
         try:
+            logger.info(f"🗂️  Mapping GHL appointment with keys: {list(ghl_appointment.keys())}")
+            logger.info(f"📋 Original appointment data: {ghl_appointment}")
+            
             # GHL appointments come with this structure:
             # - appointmentStatus: 'confirmed', 'cancelled', etc.
             # - startTime: '2025-09-12 14:00:00'
@@ -420,10 +458,12 @@ class GHLIntegration(CRMIntegration):
                 "_original_ghl_data": ghl_appointment
             }
             
+            logger.info(f"✅ Mapped appointment result: {mapped}")
             return mapped
             
         except Exception as e:
-            logger.error(f"Error mapping GHL appointment: {e}")
+            logger.error(f"❌ Error mapping GHL appointment: {e}")
+            logger.error(f"🔍 Input appointment data: {ghl_appointment}")
             # Return original data if mapping fails
             return ghl_appointment
     
