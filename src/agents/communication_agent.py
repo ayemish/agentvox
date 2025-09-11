@@ -748,8 +748,19 @@ If you need immediate assistance, please call us directly.
             zip_code = contact.get("postalCode", contact.get("zipCode", ""))
             
             if city or state or zip_code:
-                location = f"{city}, {state} {zip_code}".strip(", ")
-                if location:
+                # Build location string with proper formatting
+                location_parts = []
+                if city:
+                    location_parts.append(city)
+                if state and zip_code:
+                    location_parts.append(f"{state} {zip_code}")
+                elif state:
+                    location_parts.append(state)
+                elif zip_code:
+                    location_parts.append(zip_code)
+                
+                if location_parts:
+                    location = ", ".join(location_parts)
                     address_parts.append(location)
             
             return ", ".join(address_parts)
