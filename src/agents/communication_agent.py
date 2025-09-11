@@ -189,7 +189,7 @@ Your tone should adapt to:
         elif intent == "appointment":
             strategy.update({
                 "primary_strategy": "appointment_confirmation",
-                "channels": [current_channel, "sms"],  # Add SMS for confirmation
+                "channels": [current_channel] if current_channel != "sms" else ["sms"],  # Avoid duplicate SMS
                 "follow_up_required": True,
                 "tone": "professional_helpful"
             })

@@ -426,9 +426,11 @@ Your tone should be:
         customer_appointments = await self._get_customer_appointments(state["customer_id"])
         
         if not customer_appointments:
+            customer_name = state.get("customer_data", {}).get("first_name", "")
+            name_text = f"Hi {customer_name}! " if customer_name else ""
             return {
                 "success": False,
-                "message": "I don't see any appointments on record. Would you like to schedule one?",
+                "message": f"{name_text}I don't see any appointments on record for you. Would you like to schedule one?",
                 "requires_communication": True
             }
         
@@ -464,18 +466,23 @@ Your tone should be:
                     upcoming_appointments.append(appt)
         
         if not upcoming_appointments:
+            customer_name = state.get("customer_data", {}).get("first_name", "")
+            name_text = f"Hi {customer_name}! " if customer_name else ""
             return {
                 "success": True,
-                "message": "You don't have any upcoming appointments scheduled. Would you like to book one?",
+                "message": f"{name_text}You don't have any upcoming appointments scheduled. Would you like to book one?",
                 "past_appointments": len(customer_appointments),
                 "requires_communication": True
             }
         
         next_appointment = upcoming_appointments[0]
         
+        customer_name = state.get("customer_data", {}).get("first_name", "")
+        name_text = f"Hi {customer_name}! " if customer_name else ""
+        
         return {
             "success": True,
-            "message": f"Your next appointment is a {next_appointment['service_type']} scheduled for {next_appointment['scheduled_at']}.",
+            "message": f"{name_text}Your next appointment is a {next_appointment['service_type']} scheduled for {next_appointment['scheduled_at']}.",
             "next_appointment": next_appointment,
             "total_upcoming": len(upcoming_appointments),
             "requires_communication": True
