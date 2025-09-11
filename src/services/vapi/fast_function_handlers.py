@@ -78,6 +78,14 @@ class FastVAPIFunctionHandler:
             # Get appointments for this contact using GHL API
             appointments = await self._ghl_integration.get_contact_appointments(contact_id)
             
+            logger.info(f"FAST: Retrieved {len(appointments)} total appointments from GHL for contact {contact_id}")
+            if appointments:
+                # Log sample appointment structure for debugging
+                logger.info(f"FAST: Sample appointment structure: {appointments[0] if appointments else 'None'}")
+                # Log all appointment dates for debugging
+                for i, apt in enumerate(appointments):
+                    logger.info(f"FAST: Appointment {i+1}: startTime={apt.get('startTime')}, status={apt.get('appointmentStatus')}, title={apt.get('title')}")
+            
             if appointments:
                 # Filter for upcoming appointments only
                 from datetime import datetime
@@ -85,24 +93,48 @@ class FastVAPIFunctionHandler:
                 upcoming_appointments = []
                 
                 for apt in appointments:
-                    apt_date = apt.get("scheduled_time", "")
+                    # Check for startTime (GHL format) or scheduled_time (internal format)
+                    apt_date = apt.get("startTime", "") or apt.get("scheduled_time", "")
+                    logger.info(f"FAST: Processing appointment - startTime={apt.get('startTime')}, scheduled_time={apt.get('scheduled_time')}, found date={apt_date}")
                     if apt_date:
                         try:
-                            # Parse appointment date
-                            if "T" in apt_date:
-                                apt_datetime = datetime.fromisoformat(apt_date.replace('Z', '+00:00'))
+                            # Parse appointment date - handle various GHL formats
+                            if isinstance(apt_date, str):
+                                # Remove timezone info for parsing if present
+                                apt_date_clean = apt_date.replace('Z', '+00:00')
+                                
+                                # Try different parsing approaches
+                                if "T" in apt_date_clean:
+                                    # ISO format with time
+                                    apt_datetime = datetime.fromisoformat(apt_date_clean)
+                                elif " " in apt_date_clean:
+                                    # GHL format like "2025-09-12 14:00:00"
+                                    apt_datetime = datetime.strptime(apt_date_clean.split('+')[0].split('Z')[0].strip(), "%Y-%m-%d %H:%M:%S")
+                                else:
+                                    # Date only format
+                                    apt_datetime = datetime.fromisoformat(apt_date_clean)
+                                
+                                # Remove timezone info for comparison
+                                if apt_datetime.tzinfo:
+                                    apt_datetime = apt_datetime.replace(tzinfo=None)
                             else:
-                                apt_datetime = datetime.fromisoformat(apt_date)
+                                # If it's already a datetime object
+                                apt_datetime = apt_date
+                            
+                            logger.info(f"FAST: Parsed datetime: {apt_datetime}, Now: {now}, Is future: {apt_datetime > now}")
                             
                             # Only include future appointments
                             if apt_datetime > now:
                                 upcoming_appointments.append({
-                                    "appointment_id": apt.get("appointment_id"),
+                                    "appointment_id": apt.get("id", apt.get("appointment_id")),
                                     "date": apt_datetime.strftime("%Y-%m-%d"),
                                     "time": apt_datetime.strftime("%I:%M %p"),
-                                    "service": apt.get("service_type", "Service"),
-                                    "status": apt.get("status", "scheduled")
+                                    "service": apt.get("title", apt.get("service_type", "Service")),
+                                    "status": apt.get("appointmentStatus", apt.get("status", "scheduled"))
                                 })
+                                logger.info(f"FAST: Added appointment to upcoming list")
+                            else:
+                                logger.info(f"FAST: Skipped past appointment")
                         except Exception as e:
                             logger.warning(f"Could not parse appointment date {apt_date}: {e}")
                             continue
