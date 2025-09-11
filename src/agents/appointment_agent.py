@@ -289,10 +289,36 @@ Your tone should be:
             }
         
         # Find the most recent upcoming appointment
-        upcoming_appointments = [
-            appt for appt in customer_appointments 
-            if appt["status"] == "scheduled" and appt["scheduled_at"] > datetime.now()
-        ]
+        # Handle both local DB format and GHL format
+        upcoming_appointments = []
+        current_time = datetime.now()
+        
+        for appt in customer_appointments:
+            # Check appointment status (GHL might use different field names)
+            status = appt.get("status", appt.get("appointmentStatus", "")).lower()
+            if status not in ["scheduled", "confirmed", "booked"]:
+                continue
+                
+            # Parse appointment date (handle different formats)
+            appt_time = None
+            if "scheduled_at" in appt:
+                appt_time = appt["scheduled_at"]
+            elif "startTime" in appt:
+                appt_time = appt["startTime"]
+            elif "dateTime" in appt:
+                appt_time = appt["dateTime"]
+                
+            if appt_time:
+                # Convert to datetime if it's a string
+                if isinstance(appt_time, str):
+                    try:
+                        from dateutil import parser
+                        appt_time = parser.parse(appt_time)
+                    except:
+                        continue
+                        
+                if appt_time > current_time:
+                    upcoming_appointments.append(appt)
         
         if not upcoming_appointments:
             return {
@@ -334,10 +360,36 @@ Your tone should be:
                 "message": "I don't see any appointments to cancel. If you have an appointment reference number, please provide it."
             }
         
-        upcoming_appointments = [
-            appt for appt in customer_appointments 
-            if appt["status"] == "scheduled" and appt["scheduled_at"] > datetime.now()
-        ]
+        # Find upcoming appointments (use same logic as reschedule)
+        upcoming_appointments = []
+        current_time = datetime.now()
+        
+        for appt in customer_appointments:
+            # Check appointment status (GHL might use different field names)
+            status = appt.get("status", appt.get("appointmentStatus", "")).lower()
+            if status not in ["scheduled", "confirmed", "booked"]:
+                continue
+                
+            # Parse appointment date (handle different formats)
+            appt_time = None
+            if "scheduled_at" in appt:
+                appt_time = appt["scheduled_at"]
+            elif "startTime" in appt:
+                appt_time = appt["startTime"]
+            elif "dateTime" in appt:
+                appt_time = appt["dateTime"]
+                
+            if appt_time:
+                # Convert to datetime if it's a string
+                if isinstance(appt_time, str):
+                    try:
+                        from dateutil import parser
+                        appt_time = parser.parse(appt_time)
+                    except:
+                        continue
+                        
+                if appt_time > current_time:
+                    upcoming_appointments.append(appt)
         
         if not upcoming_appointments:
             return {
@@ -371,10 +423,36 @@ Your tone should be:
                 "message": "I don't see any appointments on record. Would you like to schedule one?"
             }
         
-        upcoming_appointments = [
-            appt for appt in customer_appointments 
-            if appt["status"] == "scheduled" and appt["scheduled_at"] > datetime.now()
-        ]
+        # Find upcoming appointments (use same logic as reschedule)
+        upcoming_appointments = []
+        current_time = datetime.now()
+        
+        for appt in customer_appointments:
+            # Check appointment status (GHL might use different field names)
+            status = appt.get("status", appt.get("appointmentStatus", "")).lower()
+            if status not in ["scheduled", "confirmed", "booked"]:
+                continue
+                
+            # Parse appointment date (handle different formats)
+            appt_time = None
+            if "scheduled_at" in appt:
+                appt_time = appt["scheduled_at"]
+            elif "startTime" in appt:
+                appt_time = appt["startTime"]
+            elif "dateTime" in appt:
+                appt_time = appt["dateTime"]
+                
+            if appt_time:
+                # Convert to datetime if it's a string
+                if isinstance(appt_time, str):
+                    try:
+                        from dateutil import parser
+                        appt_time = parser.parse(appt_time)
+                    except:
+                        continue
+                        
+                if appt_time > current_time:
+                    upcoming_appointments.append(appt)
         
         if not upcoming_appointments:
             return {
@@ -483,14 +561,33 @@ Your tone should be:
         return await self._get_available_slots(service_type, [], [])
     
     async def _get_customer_appointments(self, customer_id: str) -> List[Dict[str, Any]]:
-        """Get customer's appointments from database"""
+        """Get customer's appointments from GHL (real appointments)"""
         
         try:
-            db = await get_mvp_database()
-            appointments = await db.get_customer_appointments(UUID(customer_id))
-            return [appt.dict() for appt in appointments]
+            # Initialize GHL integration to get real appointments
+            from ..integrations.ghl_integration import GHLIntegration
+            from ..core.crm_config import get_crm_config
+            
+            ghl_config = get_crm_config("ghl", self.client_id)
+            ghl_integration = GHLIntegration(ghl_config)
+            
+            # Authenticate with GHL
+            auth_success = await ghl_integration.authenticate()
+            if not auth_success:
+                logger.error("Failed to authenticate with GHL for appointment lookup")
+                return []
+            
+            # Get real appointments from GHL
+            appointments = await ghl_integration.get_contact_appointments(customer_id)
+            logger.info(f"Found {len(appointments)} appointments in GHL for contact {customer_id}")
+            
+            # Close GHL connection
+            await ghl_integration.close()
+            
+            return appointments
+            
         except Exception as e:
-            logger.error(f"Failed to get customer appointments: {e}")
+            logger.error(f"Failed to get customer appointments from GHL: {e}")
             return []
     
     async def _generate_appointment_response(
