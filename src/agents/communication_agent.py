@@ -722,6 +722,8 @@ If you need immediate assistance, please call us directly.
             address = self._format_address_from_contact(contact)
             if address:
                 info_parts.append(f"Address: {address}")
+            else:
+                info_parts.append("Address: We don't have an address on file for you. You can provide it and I'll update your record.")
             
             result = "; ".join(info_parts) if info_parts else ""
             logger.info(f"Formatted contact info result: {result}")
@@ -774,10 +776,16 @@ If you need immediate assistance, please call us directly.
             if emails:
                 updates["email"] = emails[0]  # Take first email found
             
-            # Look for address updates (simple patterns)
-            if any(phrase in message_lower for phrase in ["my address is", "address is now", "new address", "live at"]):
+            # Look for address updates (enhanced patterns)
+            address_phrases = [
+                "my address is", "address is now", "new address is", "i live at",
+                "my new address", "update my address to", "change my address to",
+                "address:", "i moved to", "current address is"
+            ]
+            
+            if any(phrase in message_lower for phrase in address_phrases):
                 # Extract address after these phrases
-                for phrase in ["my address is", "address is now", "new address is", "i live at"]:
+                for phrase in address_phrases:
                     if phrase in message_lower:
                         address_start = message_lower.find(phrase) + len(phrase)
                         # Extract until end of sentence or message
@@ -785,7 +793,12 @@ If you need immediate assistance, please call us directly.
                         if "." in address_text:
                             address_text = address_text.split(".")[0]
                         if address_text:
-                            updates["address"] = address_text.strip()
+                            # Try to parse address components
+                            parsed_address = self._parse_address_components(address_text.strip())
+                            if parsed_address:
+                                updates.update(parsed_address)
+                            else:
+                                updates["address"] = address_text.strip()
                         break
             
             # Look for name updates
@@ -831,3 +844,40 @@ If you need immediate assistance, please call us directly.
         except Exception as e:
             logger.error(f"Error processing contact updates: {e}")
             return ""
+    
+    def _parse_address_components(self, address_text: str) -> Dict[str, str]:
+        """Parse address text into components for GHL"""
+        try:
+            # Simple address parsing - can be enhanced with proper address parsing library
+            components = {}
+            
+            # Split by commas for basic parsing
+            parts = [part.strip() for part in address_text.split(',')]
+            
+            if len(parts) >= 1:
+                components["address1"] = parts[0]
+            
+            if len(parts) >= 2:
+                # Try to extract city from second part
+                components["city"] = parts[1]
+            
+            if len(parts) >= 3:
+                # Try to extract state and zip from last part
+                last_part = parts[-1].strip()
+                
+                # Look for state and zip pattern like "VA 22066" or "Virginia 22066"
+                import re
+                state_zip_match = re.search(r'([A-Za-z]{2,})\s+(\d{5})', last_part)
+                if state_zip_match:
+                    components["state"] = state_zip_match.group(1)
+                    components["postalCode"] = state_zip_match.group(2)
+                else:
+                    # Just treat as state if no zip found
+                    components["state"] = last_part
+            
+            logger.info(f"Parsed address components: {components}")
+            return components
+            
+        except Exception as e:
+            logger.error(f"Error parsing address components: {e}")
+            return {}
