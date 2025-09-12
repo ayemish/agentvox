@@ -45,10 +45,14 @@ class IntegrationOrchestratorAgent:
             if state.get("responses_to_send"):
                 tasks.append(self._send_responses(state["responses_to_send"], state["customer_id"]))
             
-            # 3. Update database
+            # 3. Process voice call records (transcript + summary notes)
+            if state.get("channel") == "voice" and state.get("current_message", {}).get("metadata", {}).get("call_id"):
+                tasks.append(self._process_call_record(state))
+            
+            # 4. Update database
             tasks.append(self._update_database(state))
             
-            # 4. Execute outbound campaigns if triggered
+            # 5. Execute outbound campaigns if triggered
             if state.get("outbound_campaigns"):
                 tasks.append(self._execute_outbound_campaigns(state["outbound_campaigns"]))
             
@@ -114,43 +118,55 @@ class IntegrationOrchestratorAgent:
             
             # Get GHL configuration
             ghl_config = get_crm_config("ghl", "tennessee_standard")
-            ghl = GHLIntegration(ghl_config)
-            await ghl.authenticate()
             
-            if operation.operation_type == "update_contact":
-                contact_id = operation.data.get("contact_id")
-                updates = operation.data.get("updates", {})
+            # Use async context manager to ensure proper cleanup
+            async with GHLIntegration(ghl_config) as ghl:
+                await ghl.authenticate()
                 
-                if contact_id and updates:
-                    result = await ghl.update_contact(contact_id, updates)
+                if operation.operation_type == "update_contact":
+                    contact_id = operation.data.get("contact_id")
+                    updates = operation.data.get("updates", {})
+                    
+                    # Validate contact_id before attempting operation
+                    if not contact_id or contact_id in ["unknown", ""]:
+                        logger.error(f"Invalid contact_id '{contact_id}' for update_contact operation")
+                        return False
+                    
+                    if contact_id and updates:
+                        result = await ghl.update_contact(contact_id, updates)
+                        return result.get("success", False)
+                
+                elif operation.operation_type == "create_appointment":
+                    # Use existing Fast Function Handler
+                    from ...services.vapi.fast_function_handlers import FastFunctionHandlers
+                    handler = FastFunctionHandlers()
+                    
+                    booking_params = {
+                        "phone": operation.data.get("phone"),
+                        "service_type": operation.data.get("service_type", "consultation"),
+                        "preferred_date": operation.data.get("preferred_date"),
+                        "preferred_time": operation.data.get("preferred_time"),
+                        "notes": operation.data.get("notes", "")
+                    }
+                    
+                    result = await handler.handle_book_appointment_fast(booking_params, "appointment-booking")
                     return result.get("success", False)
-            
-            elif operation.operation_type == "create_appointment":
-                # Use existing Fast Function Handler
-                from ...services.vapi.fast_function_handlers import FastFunctionHandlers
-                handler = FastFunctionHandlers()
                 
-                booking_params = {
-                    "phone": operation.data.get("phone"),
-                    "service_type": operation.data.get("service_type", "consultation"),
-                    "preferred_date": operation.data.get("preferred_date"),
-                    "preferred_time": operation.data.get("preferred_time"),
-                    "notes": operation.data.get("notes", "")
-                }
+                elif operation.operation_type == "update_custom_fields":
+                    contact_id = operation.data.get("contact_id")
+                    custom_fields = operation.data.get("custom_fields", {})
+                    
+                    # Validate contact_id before attempting operation
+                    if not contact_id or contact_id in ["unknown", ""]:
+                        logger.error(f"Invalid contact_id '{contact_id}' for update_custom_fields operation")
+                        return False
+                    
+                    if contact_id and custom_fields:
+                        # Update custom fields via GHL API
+                        result = await ghl.update_contact(contact_id, {"customField": custom_fields})
+                        return result.get("success", False)
                 
-                result = await handler.handle_book_appointment_fast(booking_params, "appointment-booking")
-                return result.get("success", False)
-            
-            elif operation.operation_type == "update_custom_fields":
-                contact_id = operation.data.get("contact_id")
-                custom_fields = operation.data.get("custom_fields", {})
-                
-                if contact_id and custom_fields:
-                    # Update custom fields via GHL API
-                    result = await ghl.update_contact(contact_id, {"customField": custom_fields})
-                    return result.get("success", False)
-            
-            return False
+                return False
             
         except Exception as e:
             logger.error(f"GHL operation failed: {e}")
@@ -223,37 +239,44 @@ class IntegrationOrchestratorAgent:
             from ...integrations.ghl_integration import GHLIntegration
             from ...core.crm_config import get_crm_config
             
+            # Validate customer_id before attempting to send
+            if not customer_id or customer_id in ["unknown", ""]:
+                logger.error(f"Invalid customer_id '{customer_id}' - cannot send {channel} message")
+                return False
+            
             # Get GHL configuration
             ghl_config = get_crm_config("ghl", "tennessee_standard")
-            ghl = GHLIntegration(ghl_config)
-            await ghl.authenticate()
             
-            # Map channel names to GHL channel types
-            ghl_channel_map = {
-                "SMS": "SMS",
-                "Email": "Email", 
-                "VOICE": "Call",
-                "WEBSITE_CHAT": "GMB",  # Website chat through GMB
-                "FACEBOOK_DM": "FB",
-                "INSTAGRAM_DM": "IG",
-                "WEBCHAT": "GMB"
-            }
-            
-            ghl_channel = ghl_channel_map.get(channel.upper(), "SMS")
-            
-            # Send message via GHL
-            result = await ghl.send_message(
-                contact_id=customer_id,
-                message=response.content,
-                channel_type=ghl_channel
-            )
-            
-            if result and result.get("success"):
-                logger.info(f"GHL {channel} sent successfully to contact {customer_id}")
-                return True
-            else:
-                logger.error(f"GHL {channel} failed: {result}")
-                return False
+            # Use async context manager to ensure proper cleanup
+            async with GHLIntegration(ghl_config) as ghl:
+                await ghl.authenticate()
+                
+                # Map channel names to GHL channel types
+                ghl_channel_map = {
+                    "SMS": "SMS",
+                    "Email": "Email", 
+                    "VOICE": "Call",
+                    "WEBSITE_CHAT": "GMB",  # Website chat through GMB
+                    "FACEBOOK_DM": "FB",
+                    "INSTAGRAM_DM": "IG",
+                    "WEBCHAT": "GMB"
+                }
+                
+                ghl_channel = ghl_channel_map.get(channel.upper(), "SMS")
+                
+                # Send message via GHL
+                result = await ghl.send_message(
+                    contact_id=customer_id,
+                    message=response.content,
+                    channel_type=ghl_channel
+                )
+                
+                if result and result.get("success"):
+                    logger.info(f"GHL {channel} sent successfully to contact {customer_id}")
+                    return True
+                else:
+                    logger.error(f"GHL {channel} failed: {result}")
+                    return False
             
         except Exception as e:
             logger.error(f"GHL {channel} sending failed: {e}")
@@ -406,3 +429,79 @@ class IntegrationOrchestratorAgent:
         # - Survey campaigns
         
         return {"campaigns_executed": 0, "success": False}
+    
+    async def _process_call_record(self, state: MultilingualAgentState) -> Dict[str, Any]:
+        """Process voice call record - create comprehensive call notes in GHL"""
+        try:
+            logger.info(f"📞 Processing call record for customer {state['customer_id']}")
+            
+            # Extract call data from state
+            message_metadata = state.get("current_message", {}).get("metadata", {})
+            call_id = message_metadata.get("call_id", "unknown")
+            summary = message_metadata.get("summary", "")
+            structured_data = message_metadata.get("structured_data", {})
+            transcript = state.get("current_message", {}).get("content", "")
+            
+            # Get AI analysis from the flow (if available from previous agents)
+            ai_reasoning = state.get("analysis_notes", "Post-call processing completed by AI agents")
+            
+            # Get customer profile information
+            customer_profile = state.get("customer_profile")
+            if not customer_profile or not customer_profile.ghl_contact_id:
+                logger.warning(f"No GHL contact ID found for customer {state['customer_id']}")
+                return {"success": False, "reason": "No GHL contact ID found"}
+            
+            # Create comprehensive call notes in the same format as before
+            from datetime import datetime
+            call_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            
+            call_notes = f"""=== CALL RECORD - {call_date} ===
+Call ID: {call_id}
+
+FLOWBOTS ANALYSIS:
+{ai_reasoning}
+
+FLOWBOTS SUMMARY:
+{summary}
+
+FULL TRANSCRIPT:
+{transcript}
+
+=== END CALL RECORD ===
+"""
+            
+            # Create the note in GHL using context manager
+            from ...integrations.ghl_integration import GHLIntegration
+            from ...core.crm_config import get_crm_config
+            
+            ghl_config = get_crm_config("ghl", "tennessee_standard")
+            
+            async with GHLIntegration(ghl_config) as ghl:
+                await ghl.authenticate()
+                
+                # Create the call record note
+                result = await ghl.create_contact_note(
+                    customer_profile.ghl_contact_id,
+                    call_notes
+                )
+                
+                # Also update contact with basic call info
+                await ghl.update_contact(
+                    customer_profile.ghl_contact_id,
+                    {
+                        "last_call_date": call_date,
+                        "last_call_summary": summary[:200] if summary else "Voice call completed"
+                    }
+                )
+            
+            logger.info(f"✅ Call record created successfully for call {call_id}")
+            return {
+                "success": True,
+                "call_id": call_id,
+                "note_created": True,
+                "contact_updated": True
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ Failed to process call record: {e}")
+            return {"success": False, "error": str(e)}

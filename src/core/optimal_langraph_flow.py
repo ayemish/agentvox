@@ -135,9 +135,18 @@ class OptimalLangGraphFlow:
             logger.info(f"🎯 Processing webhook for contact {webhook_data.get('contact_id')}")
             
             # Extract customer information
-            customer_id = webhook_data.get("contact_id") or webhook_data.get("phone", "unknown")
+            customer_id = webhook_data.get("contact_id") or webhook_data.get("phone")
             message_content = webhook_data.get("message", {}).get("body", "")
             channel = webhook_data.get("channel", "sms")
+            
+            # Validate customer_id before processing
+            if not customer_id or customer_id.strip() == "":
+                logger.error(f"Invalid or missing customer_id in webhook data: {webhook_data}")
+                return {
+                    "success": False,
+                    "error": "Missing customer_id or contact_id in webhook",
+                    "webhook_data_keys": list(webhook_data.keys())
+                }
             
             # Handle empty messages
             if not message_content or not message_content.strip():
@@ -196,16 +205,18 @@ class OptimalLangGraphFlow:
             
         except Exception as e:
             logger.error(f"❌ Optimal workflow failed: {e}")
+            # Try to get customer_id, but don't default to "unknown"
+            customer_id = webhook_data.get("contact_id") or webhook_data.get("phone")
             return {
                 "success": False,
                 "error": str(e),
-                "customer_id": webhook_data.get("contact_id", "unknown")
+                "customer_id": customer_id if customer_id else None
             }
     
     def _log_workflow_results(self, final_state: MultilingualAgentState):
         """Log comprehensive workflow results"""
         
-        customer_id = final_state.get("customer_id", "unknown")
+        customer_id = final_state.get("customer_id", "not_provided")
         completed = final_state.get("completed", False)
         errors = final_state.get("errors", [])
         

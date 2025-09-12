@@ -79,6 +79,16 @@ class ResponseGenerationAgent:
             if response:
                 state["responses_to_send"].append(response)
             
+            # Add analysis summary for call records (especially for voice calls)
+            if state.get("channel") == "voice":
+                call_analysis = f"Customer contacted for {state.get('intent_analysis', {}).get('primary_intent', 'general inquiry')}. "
+                call_analysis += f"Response generated in {preferred_language.value}. "
+                if state.get("appointment_request"):
+                    call_analysis += "Appointment-related request processed. "
+                if state.get("contact_updates"):
+                    call_analysis += "Contact information updates handled. "
+                state["analysis_notes"] = call_analysis.strip()
+            
             # Route to Integration Orchestrator to send the response
             state["next_agent"] = "integration_orchestrator"
             
