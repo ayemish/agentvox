@@ -244,45 +244,91 @@ class UnifiedContextManager:
     ) -> Dict[str, Any]:
         """Use AI to update context with new interaction"""
         try:
-            # Prepare data for AI
-            interaction_summary = {
-                "channel": new_interaction.get("channel", "unknown"),
-                "message": new_interaction.get("message", ""),
-                "response": new_interaction.get("response", ""),
-                "intent": new_interaction.get("intent", ""),
-                "urgency": new_interaction.get("urgency", "normal"),
-                "outcome": new_interaction.get("outcome", "")
-            }
+            # First analyze the new message to understand it better
+            message_analysis = await self.ai_reasoning.analyze_message(
+                message=new_interaction.get("message", ""),
+                context={
+                    "current_context": current_context,
+                    "channel": new_interaction.get("channel", "unknown"),
+                    "response": new_interaction.get("response", "")
+                },
+                response_format=ResponseFormat.STANDARD
+            )
             
-            # AI prompt for context update
-            prompt = f"""
-            You are updating a customer's unified context across all communication channels.
+            # Use AI insights to update context intelligently
+            updated_context = current_context.copy()
             
-            CURRENT CONTEXT:
-            Summary: {current_context.get('summary', 'None')}
-            Key Facts: {', '.join(current_context.get('key_facts', []))}
-            Preferences: {current_context.get('preferences', {})}
+            # Update metadata
+            updated_context["last_updated"] = datetime.now().isoformat()
+            updated_context["interaction_count"] = current_context.get("interaction_count", 0) + 1
             
-            NEW INTERACTION:
-            Channel: {interaction_summary['channel']}
-            Customer Message: {interaction_summary['message']}
-            AI Response: {interaction_summary['response']}
-            Intent: {interaction_summary['intent']}
-            Urgency: {interaction_summary['urgency']}
+            # Track channel usage
+            current_channels = set(current_context.get("channels_used", []))
+            current_channels.add(new_interaction.get("channel", "unknown"))
+            updated_context["channels_used"] = list(current_channels)
             
-            Update the context by:
-            1. Enhancing the summary with new insights
-            2. Adding/updating key facts
-            3. Updating preferences if mentioned
-            4. Keeping it concise but informative
+            # Enhance summary with AI insights
+            if not updated_context.get("summary"):
+                updated_context["summary"] = message_analysis.customer_goal
+            else:
+                # Enhance existing summary with new insights
+                customer_goal = message_analysis.customer_goal
+                if customer_goal and customer_goal not in updated_context["summary"]:
+                    updated_context["summary"] += f". Recent: {customer_goal}"
             
-            Return ONLY a JSON object with: summary, key_facts (array), preferences (object)
-            """
+            # Extract key facts from AI analysis
+            facts = updated_context.get("key_facts", [])
             
-            # For now, use fallback update until AI integration is properly configured
-            # The AI reasoning integration has complex response formats that need proper handling
-            logger.info("Using fallback context update (AI integration being simplified)")
-            return self._fallback_context_update(current_context, new_interaction)
+            # Add facts based on intent
+            intent = message_analysis.intent.primary_intent.value
+            if intent == "emergency" and not any("emergency" in fact.lower() for fact in facts):
+                facts.append("Has contacted for emergency services")
+            elif intent == "appointment_booking" and not any("appointment" in fact.lower() for fact in facts):
+                facts.append("Has requested service appointment")
+            elif intent == "contact_info_update" and not any("contact update" in fact.lower() for fact in facts):
+                facts.append("Has requested to update contact information")
+            elif intent == "pricing_inquiry" and not any("pricing" in fact.lower() for fact in facts):
+                facts.append("Has inquired about service pricing")
+                
+            # Add extracted entities as facts
+            for entity_type, entity_value in message_analysis.entities.items():
+                if entity_type in ["phone", "email", "address"] and entity_value:
+                    fact = f"Provided {entity_type}: {entity_value}"
+                    if not any(entity_type in existing_fact for existing_fact in facts):
+                        facts.append(fact)
+            
+            updated_context["key_facts"] = facts
+            
+            # Update preferences based on AI analysis
+            preferences = updated_context.get("preferences", {})
+            
+            # Preferred contact method
+            channel = new_interaction.get("channel")
+            if channel and channel != "unknown":
+                preferences["preferred_contact"] = channel
+            
+            # Communication style preferences from sentiment
+            sentiment = message_analysis.sentiment
+            if sentiment.sentiment == "positive" and sentiment.intensity > 0.7:
+                preferences["communication_style"] = "friendly_detailed"
+            elif sentiment.sentiment == "negative" and sentiment.intensity > 0.6:
+                preferences["communication_style"] = "professional_brief"
+            
+            # Urgency preference from emergency level
+            if message_analysis.emergency.level.value in ["urgent", "life_threatening"]:
+                preferences["urgency_response"] = "immediate_priority"
+            
+            updated_context["preferences"] = preferences
+            
+            # Add recent topics
+            recent_topics = updated_context.get("recent_topics", [])
+            if message_analysis.one_line_summary:
+                recent_topics.insert(0, message_analysis.one_line_summary)
+                # Keep only last 5 topics
+                updated_context["recent_topics"] = recent_topics[:5]
+            
+            logger.info(f"AI-enhanced context update completed for {new_interaction.get('channel', 'unknown')} interaction")
+            return updated_context
                 
         except Exception as e:
             logger.error(f"AI context update failed: {e}")
@@ -360,46 +406,77 @@ class UnifiedContextManager:
     ) -> Dict[str, Any]:
         """Use AI to generate initial context summary from historical data"""
         try:
-            # Prepare conversation summaries
-            conv_summaries = []
-            for conv in conversations[:5]:  # Last 5 conversations
-                conv_summaries.append(f"[{conv.get('channel', 'unknown')}] {conv.get('summary', 'No summary')}")
+            # If we have conversation data, analyze it to create better context
+            if conversations or messages:
+                # Combine recent messages into a single analysis context
+                combined_messages = []
+                for msg in messages[:5]:  # Last 5 messages
+                    if msg.get("content"):
+                        combined_messages.append(msg["content"])
+                
+                if combined_messages:
+                    # Analyze the combined conversation history
+                    combined_text = " | ".join(combined_messages)
+                    message_analysis = await self.ai_reasoning.analyze_message(
+                        message=combined_text,
+                        context={
+                            "customer_data": customer_data,
+                            "conversation_count": len(conversations),
+                            "analysis_type": "historical_context_generation"
+                        },
+                        response_format=ResponseFormat.FULL
+                    )
+                    
+                    # Update initial context with AI insights
+                    if message_analysis.customer_goal:
+                        initial_context["summary"] = f"{initial_context.get('summary', '')}. {message_analysis.customer_goal}".strip(". ")
+                    
+                    # Extract key facts from conversation analysis
+                    facts = initial_context.get("key_facts", [])
+                    
+                    # Add intent-based facts
+                    intent = message_analysis.intent.primary_intent.value
+                    if intent != "general_inquiry":
+                        facts.append(f"Primary interaction type: {intent.replace('_', ' ')}")
+                    
+                    # Add entity-based facts
+                    for entity_type, entity_value in message_analysis.entities.items():
+                        if entity_type in ["phone", "email", "address"] and entity_value:
+                            facts.append(f"Has provided {entity_type}: {entity_value}")
+                    
+                    # Add sentiment insights
+                    if message_analysis.sentiment.sentiment != "neutral":
+                        facts.append(f"Communication style: {message_analysis.sentiment.sentiment}")
+                    
+                    initial_context["key_facts"] = facts
+                    
+                    # Update preferences
+                    preferences = initial_context.get("preferences", {})
+                    
+                    # Communication preferences from sentiment
+                    if message_analysis.sentiment.intensity > 0.6:
+                        if message_analysis.sentiment.sentiment == "positive":
+                            preferences["communication_style"] = "friendly_detailed"
+                        elif message_analysis.sentiment.sentiment == "negative":
+                            preferences["communication_style"] = "professional_supportive"
+                    
+                    # Emergency response preference
+                    if message_analysis.emergency.level.value in ["urgent", "life_threatening"]:
+                        preferences["response_priority"] = "urgent"
+                    
+                    initial_context["preferences"] = preferences
+                    
+                    # Add topic tracking
+                    if message_analysis.one_line_summary:
+                        initial_context["recent_topics"] = [message_analysis.one_line_summary]
+                    
+                    logger.info(f"AI-generated initial context summary for customer {customer_data.get('first_name', 'Unknown')}")
             
-            # Prepare recent messages
-            recent_messages = []
-            for msg in messages[:10]:  # Last 10 messages
-                sender = "Customer" if msg.get("sender_type") == "customer" else "AI"
-                recent_messages.append(f"{sender}: {msg.get('content', '')[:100]}")
-            
-            prompt = f"""
-            Generate a unified customer context summary from their interaction history.
-            
-            CUSTOMER INFO:
-            Name: {customer_data.get('first_name', '')} {customer_data.get('last_name', '')}
-            Industry: {customer_data.get('industry_key', 'unknown')}
-            Existing metadata: {customer_data.get('metadata', {})}
-            
-            CONVERSATION SUMMARIES:
-            {chr(10).join(conv_summaries) if conv_summaries else 'No conversations'}
-            
-            RECENT MESSAGES:
-            {chr(10).join(recent_messages[:5]) if recent_messages else 'No messages'}
-            
-            Create a concise context summary including:
-            1. Brief customer profile
-            2. Key facts learned from interactions
-            3. Preferences or special requirements
-            
-            Return ONLY a JSON object with: summary, key_facts (array), preferences (object)
-            """
-            
-            # For now, skip AI summary generation and use the basic initial context
-            # The AI reasoning integration needs proper response format handling
-            logger.info("Using basic context initialization (AI summary generation disabled)")
             return initial_context
                 
         except Exception as e:
             logger.error(f"AI initial summary generation failed: {e}")
+            # Return the basic initial context on error
             return initial_context
     
     async def _save_unified_context(self, customer_id: str, context: Dict[str, Any]):
