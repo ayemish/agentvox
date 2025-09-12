@@ -12,6 +12,7 @@ from .base_agent import BaseAgent
 from ..core.config import get_settings
 from ..core.crm_config import get_crm_config, CRMIntegrationFactory
 from ..core.ai_reasoning import get_ai_reasoning, ResponseFormat
+from ..core.unified_context import get_unified_context_manager
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ class CommunicationAgent(BaseAgent):
         self.settings = get_settings()
         self.industry_name = industry_name
         self.client_id = client_id
+        self.context_manager = get_unified_context_manager()
         
         # Initialize CRM integration ONLY for multi-channel messaging
         # Contact data retrieval is handled by CRM Integration Agent (LangGraph best practice)
@@ -63,8 +65,9 @@ CRITICAL: Always respond through the SAME CHANNEL the customer used.
 - If customer uses Instagram → respond via Instagram DMs
 
 Key principles:
-1. Match communication style to channel and customer preference
-2. Maintain context across channel switches
+1. Match communication style to channel and customer preference  
+2. Use unified context from all previous conversations across ALL channels
+3. Remember customer preferences and history from any channel interaction
 3. Respect communication frequency limits
 4. Ensure accessibility and clarity
 5. Track engagement and response rates
@@ -841,12 +844,22 @@ If you need immediate assistance, please call us directly.
             try:
                 # Use comprehensive analysis for better understanding
                 ai_reasoning = get_ai_reasoning()
+                # Load unified context for comprehensive understanding
+                unified_context = ""
+                if state.get("customer_id"):
+                    try:
+                        unified_context = await self.context_manager.get_context_summary_for_ai(state["customer_id"])
+                        logger.info("✅ Unified context loaded for AI analysis")
+                    except Exception as e:
+                        logger.warning(f"⚠️ Failed to load unified context for AI: {e}")
+                
                 analysis = await ai_reasoning.analyze_message(
                     message=customer_message,
                     context={
                         "customer_data": state.get("customer_data", {}),
                         "conversation_history": state.get("conversation_context", []),
-                        "industry": state.get("industry", "general")
+                        "industry": state.get("industry", "general"),
+                        "unified_context": unified_context  # Cross-channel context
                     },
                     response_format=ResponseFormat.STANDARD
                 )

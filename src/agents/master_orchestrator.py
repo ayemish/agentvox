@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage
 
 from .base_agent import BaseAgent
 from ..core.ai_reasoning import get_ai_reasoning, ResponseFormat
+from ..core.unified_context import get_unified_context_manager
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ class MasterOrchestrator(BaseAgent):
     
     def __init__(self):
         super().__init__("master_orchestrator")
+        self.context_manager = get_unified_context_manager()
     
     def get_system_prompt(self) -> str:
         return """You are the Master Orchestrator for a multiagent voice processing system.
@@ -84,6 +86,17 @@ Respond with clear, actionable routing decisions."""
                 }
             }
             
+            # UNIFIED CONTEXT: Load cross-channel context for customer
+            unified_context_summary = ""
+            if state.get("customer_id"):
+                try:
+                    logger.info(f"Loading unified context for customer {state['customer_id']}")
+                    unified_context_summary = await self.context_manager.get_context_summary_for_ai(state["customer_id"])
+                    updates["unified_context"] = unified_context_summary
+                    logger.info("✅ Unified context loaded successfully")
+                except Exception as e:
+                    logger.warning(f"⚠️ Failed to load unified context: {e}")
+            
             # LANGRAPH BEST PRACTICE: Enrich state with contact data FIRST
             # Always call CRM Integration Agent first to populate contact_data in state
             logger.info("Enriching state with contact data via CRM Integration Agent")
@@ -144,6 +157,27 @@ Respond with clear, actionable routing decisions."""
                 processing_time_ms=processing_time,
                 success=True
             )
+            
+            # UPDATE UNIFIED CONTEXT: After processing, update context with new interaction
+            if state.get("customer_id") and target_agent:
+                try:
+                    interaction_data = {
+                        "channel": state.get("channel", "unknown"),
+                        "message": state.get("current_message", ""),
+                        "response": updates.get("response", {}).get("content", ""),
+                        "intent": updates.get("intent", ""),
+                        "urgency": updates.get("urgency_level", "normal"),
+                        "agent_used": target_agent,
+                        "outcome": updates.get("outcome", "")
+                    }
+                    
+                    await self.context_manager.update_unified_context(
+                        state["customer_id"], 
+                        interaction_data
+                    )
+                    logger.info("✅ Unified context updated after interaction")
+                except Exception as e:
+                    logger.warning(f"⚠️ Failed to update unified context: {e}")
             
             logger.info(f"Master orchestrator executed {target_agent} for customer {state['customer_id']}")
             return self._update_state(state, updates)
