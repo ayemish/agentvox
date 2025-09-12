@@ -9,7 +9,7 @@ from typing import Any, Dict
 from langchain_core.messages import HumanMessage
 
 from .base_agent import BaseAgent
-from ..core.ai_reasoning import get_ai_reasoning
+from ..core.ai_reasoning import get_ai_reasoning, ResponseFormat
 
 logger = logging.getLogger(__name__)
 
@@ -170,69 +170,53 @@ Respond with clear, actionable routing decisions."""
             })
     
     async def _check_emergency(self, state: Dict[str, Any]) -> bool:
-        """AI-powered emergency detection replacing keyword matching"""
+        """Quick emergency check using consolidated analysis"""
         message = state.get("current_message", "")
         
         try:
             ai_reasoning = get_ai_reasoning()
-            emergency_assessment = await ai_reasoning.assess_emergency(
+            
+            # Use minimal format for quick emergency check
+            analysis = await ai_reasoning.analyze_message(
                 message=message,
-                context=state.get("customer_data", {}),
-                industry=state.get("industry", "general")
+                context={
+                    "customer_data": state.get("customer_data", {}),
+                    "industry": state.get("industry", "general")
+                },
+                response_format=ResponseFormat.MINIMAL,  # Fast response
+                analyses_needed={"emergency"}  # Only need emergency assessment
             )
             
             # Consider urgent or life-threatening as emergency
-            is_emergency = emergency_assessment.level.value in ["life_threatening", "urgent"]
+            is_emergency = analysis.emergency.level.value in ["life_threatening", "urgent"]
             
-            logger.info(f"AI emergency assessment: {emergency_assessment.level.value} (confidence: {emergency_assessment.confidence})")
+            logger.info(f"Quick emergency check: {analysis.emergency.level.value} (confidence: {analysis.emergency.confidence})")
             
             return is_emergency
             
         except Exception as e:
-            logger.warning(f"AI emergency detection failed, using fallback: {e}")
-            # Fallback to keyword matching
-            message_lower = message.lower()
-            emergency_keywords = [
-                "emergency", "urgent", "help", "crisis", "911", "ambulance",
-                "police", "fire", "danger", "threat", "medical", "accident",
-                "hurt", "injured", "bleeding", "pain", "can't breathe"
-            ]
-            
-            # Check for emergency keywords
-            for keyword in emergency_keywords:
-                if keyword in message_lower:
-                    return True
-            
-            # Check priority level if already set
-            if state.get("priority_level", 3) >= 5:
-                return True
-            
-            return False
+            logger.warning(f"Emergency check failed: {e}")
+            # Simple fallback - assume not emergency to avoid false positives
+            return state.get("priority_level", 3) >= 5
     
     async def _analyze_request(self, state: Dict[str, Any]) -> Dict[str, Any]:
-        """AI-powered request analysis replacing hard-coded rules"""
+        """AI-powered request analysis using consolidated tool"""
         message = state.get("current_message", "")
         channel = state.get("channel", "")
         
         try:
             ai_reasoning = get_ai_reasoning()
             
-            # Get comprehensive AI analysis
-            intent_analysis = await ai_reasoning.analyze_intent(
+            # Use the ONE comprehensive analysis tool
+            analysis = await ai_reasoning.analyze_message(
                 message=message,
-                conversation_history=state.get("conversation_context", []),
-                customer_context=state.get("customer_data", {}),
-                industry=state.get("industry", "general")
-            )
-            
-            # Extract entities with AI
-            entities = await ai_reasoning.extract_entities(message)
-            
-            # Assess emergency/priority level
-            emergency_assessment = await ai_reasoning.assess_emergency(
-                message=message,
-                context=state.get("customer_data", {}),
-                industry=state.get("industry", "general")
+                context={
+                    "conversation_history": state.get("conversation_context", []),
+                    "customer_data": state.get("customer_data", {}),
+                    "industry": state.get("industry", "general"),
+                    "channel": channel
+                },
+                response_format=ResponseFormat.STANDARD  # Balanced detail level
             )
             
             # Convert emergency level to priority score
@@ -242,50 +226,59 @@ Respond with clear, actionable routing decisions."""
                 "high_priority": 3,
                 "routine": 2
             }
-            priority = priority_map.get(emergency_assessment.level.value, 2)
-            
-            # Determine if followup required based on intent
-            followup_intents = [
-                "appointment_booking", "complaint", "service_inquiry", 
-                "contact_info_update", "emergency"
-            ]
-            requires_followup = intent_analysis.primary_intent.value in followup_intents
-            
-            # Get sentiment analysis
-            sentiment_analysis = await self._analyze_sentiment(message)
+            priority = priority_map.get(analysis.emergency.level.value, 2)
             
             return {
-                "intent": intent_analysis.primary_intent.value,
-                "secondary_intents": [intent.value for intent in intent_analysis.secondary_intents],
+                # Core routing data
+                "intent": analysis.intent.primary_intent.value,
+                "secondary_intents": [intent.value for intent in analysis.intent.secondary_intents],
                 "priority": priority,
-                "urgency_level": intent_analysis.urgency_level,
-                "requires_followup": requires_followup,
-                "sentiment": sentiment_analysis,
-                "entities": entities,
+                "urgency_level": analysis.intent.urgency_level,
+                "requires_followup": analysis.requires_action,
+                
+                # Sentiment and emotion
+                "sentiment": analysis.sentiment.sentiment,
+                "emotion": analysis.sentiment.emotion,
+                "emotional_intensity": analysis.sentiment.intensity,
+                
+                # Extracted data
+                "entities": analysis.entities,
+                "key_phrases": analysis.key_phrases,
+                
+                # Emergency assessment
                 "emergency_assessment": {
-                    "level": emergency_assessment.level.value,
-                    "confidence": emergency_assessment.confidence,
-                    "reasoning": emergency_assessment.reasoning
+                    "level": analysis.emergency.level.value,
+                    "confidence": analysis.emergency.confidence,
+                    "reasoning": analysis.emergency.reasoning,
+                    "requires_immediate_response": analysis.emergency.requires_immediate_response
                 },
+                
+                # Routing hints
+                "suggested_agent": analysis.suggested_agent,
+                "routing_confidence": analysis.routing_confidence,
+                "action_type": analysis.action_type,
+                
+                # Context and summary
                 "channel": channel,
-                "confidence": intent_analysis.confidence,
-                "ai_reasoning": intent_analysis.reasoning
+                "confidence": analysis.intent.confidence,
+                "ai_reasoning": analysis.intent.reasoning,
+                "one_line_summary": analysis.one_line_summary,
+                "customer_goal": analysis.customer_goal,
+                "context_references": analysis.context_references
             }
             
         except Exception as e:
-            logger.warning(f"AI request analysis failed, using fallback: {e}")
-            # Fallback to original methods
-            intent = await self._classify_intent(message)
-            priority = self._determine_priority_fallback(message, intent, channel)
-            
+            logger.warning(f"AI request analysis failed, using minimal fallback: {e}")
+            # Minimal fallback
             return {
-                "intent": intent,
-                "priority": priority,
-                "requires_followup": self._requires_followup_fallback(message, intent),
-                "sentiment": await self._analyze_sentiment(message),
-                "entities": await self._extract_entities(message),
+                "intent": "general_inquiry",
+                "priority": 2,
+                "requires_followup": True,
+                "sentiment": "neutral",
+                "entities": {},
                 "channel": channel,
-                "complexity": self._assess_complexity_fallback(message, intent)
+                "error": str(e),
+                "one_line_summary": f"Failed to analyze: {message[:50]}..."
             }
     
     def _determine_priority(self, message: str, intent: str, channel: str) -> int:
@@ -347,42 +340,6 @@ Respond with clear, actionable routing decisions."""
         else:
             return "low"
     
-    async def _llm_analyze_request(self, state: Dict[str, Any]) -> Dict[str, Any]:
-        """Use LLM for detailed request analysis"""
-        try:
-            message = state.get("current_message", "")
-            
-            analysis_prompt = f"""
-            Analyze this customer message and provide structured insights:
-            
-            Message: "{message}"
-            Channel: {state.get('channel', 'unknown')}
-            
-            Please provide:
-            1. Primary intent (one word: emergency, appointment, information, complaint, general)
-            2. Emotional state (positive, negative, neutral, frustrated, urgent)
-            3. Key topics mentioned
-            4. Likelihood this requires human escalation (low, medium, high)
-            5. Estimated resolution complexity (simple, moderate, complex)
-            
-            Respond in JSON format.
-            """
-            
-            messages = [HumanMessage(content=analysis_prompt)]
-            response = await self._call_llm(messages, temperature=0.3)
-            
-            # Parse JSON response (simplified - would use proper JSON parsing)
-            return {
-                "llm_response": response,
-                "analysis_timestamp": time.time()
-            }
-            
-        except Exception as e:
-            logger.warning(f"LLM analysis failed: {e}")
-            return {
-                "error": str(e),
-                "analysis_timestamp": time.time()
-            }
     
     async def _execute_agent(self, agent_name: str, state: Dict[str, Any], updates: Dict[str, Any]) -> Dict[str, Any]:
         """Execute the specified agent and return its response"""

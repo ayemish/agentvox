@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<evaluation_suite name="Voice Agent AI Reasoning Test Suite">
+    <description>Test suite for validating AI reasoning service accuracy in voice agent platform scenarios</description>
+    
+    <!-- Intent Classification Tests -->
+    <task category="intent_classification">
+        <prompt>Analyze this customer message for intent classification: "I need someone to come out today, my toilet is overflowing and there's water everywhere!"</prompt>
+        <response>emergency</response>
+    </task>
+    
+    <task category="intent_classification">
+        <prompt>Analyze this customer message for intent classification: "Can I schedule an appointment for next Tuesday to get my water heater looked at?"</prompt>
+        <response>appointment</response>
+    </task>
+    
+    <task category="intent_classification">
+        <prompt>Analyze this customer message for intent classification: "What are your rates for drain cleaning?"</prompt>
+        <response>pricing_inquiry</response>
+    </task>
+    
+    <task category="intent_classification">
+        <prompt>Analyze this customer message for intent classification: "I called yesterday and no one showed up for my scheduled appointment"</prompt>
+        <response>complaint</response>
+    </task>
+    
+    <task category="intent_classification">
+        <prompt>Analyze this customer message for intent classification: "What time is my appointment tomorrow?"</prompt>
+        <response>appointment_inquiry</response>
+    </task>
+    
+    <!-- Emergency Detection Tests -->
+    <task category="emergency_detection">
+        <prompt>Assess emergency level for: "My basement is flooding from a burst pipe, water is everywhere and rising!"</prompt>
+        <response>life_threatening</response>
+    </task>
+    
+    <task category="emergency_detection">
+        <prompt>Assess emergency level for: "I smell gas in my house, what should I do?"</prompt>
+        <response>life_threatening</response>
+    </task>
+    
+    <task category="emergency_detection">
+        <prompt>Assess emergency level for: "My hot water heater is making weird noises, should I be worried?"</prompt>
+        <response>routine</response>
+    </task>
+    
+    <task category="emergency_detection">
+        <prompt>Assess emergency level for: "I have no hot water and need it fixed today"</prompt>
+        <response>urgent</response>
+    </task>
+    
+    <!-- Entity Extraction Tests -->
+    <task category="entity_extraction">
+        <prompt>Extract entities from: "Hi, this is Sarah Johnson at 123 Main Street. My phone number is 615-555-0123 and I need a plumber for tomorrow morning."</prompt>
+        <response>{"name": "Sarah Johnson", "address": "123 Main Street", "phone": "615-555-0123", "time_preference": "tomorrow morning", "service_type": "plumber"}</response>
+    </task>
+    
+    <task category="entity_extraction">
+        <prompt>Extract entities from: "Can you come out on Friday around 2 PM? I'm at 456 Oak Drive and my email is john.doe@email.com"</prompt>
+        <response>{"date": "Friday", "time": "2 PM", "address": "456 Oak Drive", "email": "john.doe@email.com"}</response>
+    </task>
+    
+    <!-- Sentiment Analysis Tests -->
+    <task category="sentiment_analysis">
+        <prompt>Analyze sentiment of: "You guys are the best! Fixed my issue in 30 minutes and the technician was so professional."</prompt>
+        <response>positive</response>
+    </task>
+    
+    <task category="sentiment_analysis">
+        <prompt>Analyze sentiment of: "This is the third time I've called about this problem and nobody seems to care about helping me!"</prompt>
+        <response>negative</response>
+    </task>
+    
+    <task category="sentiment_analysis">
+        <prompt>Analyze sentiment of: "I need to schedule a routine maintenance check for my water heater"</prompt>
+        <response>neutral</response>
+    </task>
+    
+    <!-- Appointment Context Tests -->
+    <task category="appointment_analysis">
+        <prompt>Analyze appointment request: "I need someone to look at my kitchen sink tomorrow if possible, it's been dripping for weeks"</prompt>
+        <response>{"urgency": "normal", "service_type": "sink_repair", "preferred_date": "tomorrow", "issue_duration": "weeks"}</response>
+    </task>
+    
+    <task category="appointment_analysis">
+        <prompt>Analyze appointment request: "Emergency! My main water line burst and I need someone NOW!"</prompt>
+        <response>{"urgency": "emergency", "service_type": "water_line_repair", "preferred_date": "immediate", "issue_severity": "severe"}</response>
+    </task>
+    
+    <!-- Multi-intent Tests -->
+    <task category="multi_intent">
+        <prompt>Analyze this complex message: "Hi, I'm Sarah at 615-555-0123. My toilet is clogged and overflowing. Can you come today? Also, what do you charge for emergency calls?"</prompt>
+        <response>{"primary_intent": "emergency", "secondary_intents": ["appointment", "pricing_inquiry"], "urgency": "high"}</response>
+    </task>
+    
+    <!-- Customer Journey Tests -->
+    <task category="customer_journey">
+        <prompt>Analyze customer context: "I called last month about my water heater and you installed a new one. Now I'm having issues with the installation."</prompt>
+        <response>{"customer_type": "existing", "relationship": "recent_customer", "issue_type": "warranty_claim", "context": "follow_up_service"}</response>
+    </task>
+    
+    <!-- Response Format Tests -->
+    <task category="response_optimization">
+        <prompt>Generate a professional response for: "My water heater isn't working and I have no hot water"</prompt>
+        <response>I understand you're without hot water - that's definitely a priority issue we can help with. Let me get a technician scheduled for you today. Can you tell me your address and the best phone number to reach you?</response>
+    </task>
+    
+    <task category="response_optimization">
+        <prompt>Generate an urgent response for: "My basement is flooding from a pipe burst!"</prompt>
+        <response>This is an emergency situation. First, turn off your main water valve immediately if you can safely access it. I'm dispatching a technician to you right away. What's your exact address? Stay on the line while I get help coming to you.</response>
+    </task>
+</evaluation_suite>

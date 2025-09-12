@@ -5,8 +5,10 @@ This service replaces hard-coded pattern matching with LLM-powered understanding
 to handle natural language variations and context awareness.
 """
 import asyncio
+import json
 import logging
-from typing import Dict, List, Any, Optional, Literal, Union
+from datetime import datetime
+from typing import Dict, List, Any, Optional, Literal, Union, Set
 from enum import Enum
 from pydantic import BaseModel, Field
 
@@ -103,6 +105,48 @@ class ContextualUpdate(BaseModel):
     confidence: float = Field(description="Confidence level (0.0-1.0)")
 
 
+class ResponseFormat(str, Enum):
+    """Response format options for tool outputs"""
+    MINIMAL = "minimal"      # Just the essentials
+    STANDARD = "standard"    # Normal detail level
+    FULL = "full"           # Everything available
+
+
+class SentimentAnalysis(BaseModel):
+    """Detailed sentiment analysis"""
+    sentiment: Literal["positive", "negative", "neutral"] = Field(description="Overall sentiment")
+    emotion: Optional[str] = Field(description="Primary emotion detected (happy, frustrated, anxious, etc.)")
+    intensity: float = Field(description="Emotional intensity (0.0-1.0)")
+    indicators: List[str] = Field(description="Key phrases indicating sentiment")
+    confidence: float = Field(description="Confidence level (0.0-1.0)")
+    reasoning: str = Field(description="Explanation of the sentiment analysis")
+
+
+class MessageAnalysis(BaseModel):
+    """Comprehensive message analysis combining all aspects"""
+    # Core analysis
+    intent: IntentAnalysis = Field(description="Intent analysis results")
+    sentiment: SentimentAnalysis = Field(description="Sentiment analysis results")
+    emergency: EmergencyAssessment = Field(description="Emergency assessment results")
+    
+    # Extracted data
+    entities: Dict[str, Any] = Field(description="Extracted entities (names, dates, phones, etc.)")
+    key_phrases: List[str] = Field(description="Important phrases from message")
+    
+    # Context understanding
+    requires_action: bool = Field(description="Whether immediate action is needed")
+    action_type: Optional[str] = Field(description="Type of action needed")
+    context_references: List[str] = Field(description="References to previous context")
+    
+    # Routing hints
+    suggested_agent: Optional[str] = Field(description="Best agent to handle this")
+    routing_confidence: float = Field(description="Confidence in routing suggestion")
+    
+    # Summary
+    one_line_summary: str = Field(description="One line summary of the message")
+    customer_goal: str = Field(description="What the customer wants to achieve")
+
+
 class AIReasoning:
     """Centralized AI reasoning service for intelligent decision making"""
     
@@ -110,6 +154,7 @@ class AIReasoning:
         self.settings = get_settings()
         # Use the best model for AI reasoning
         self.llm = get_llm_for_agent("ai_reasoning", temperature=0.1)
+        self._analysis_cache = {}  # Simple cache for repeated analyses
         
     async def assess_emergency(
         self,
@@ -402,6 +447,303 @@ class AIReasoning:
             except json.JSONDecodeError:
                 logger.warning(f"Failed to parse entity extraction response: {response.content}")
                 return {}
+    
+    async def analyze_message(
+        self,
+        message: str,
+        context: Optional[Dict[str, Any]] = None,
+        response_format: ResponseFormat = ResponseFormat.STANDARD,
+        analyses_needed: Optional[Set[str]] = None
+    ) -> MessageAnalysis:
+        """
+        Comprehensive message analysis - the ONE tool to understand everything.
+        
+        This consolidates:
+        - Intent classification
+        - Sentiment analysis
+        - Emergency detection
+        - Entity extraction
+        - Context understanding
+        - Routing suggestions
+        
+        Args:
+            message: The customer message to analyze
+            context: Optional context (conversation history, customer data, etc.)
+            response_format: How much detail to include in response
+            analyses_needed: Specific analyses to perform (defaults to all)
+        
+        Returns:
+            MessageAnalysis with all insights about the message
+        """
+        # Check cache for recent identical requests
+        cache_key = f"{message}:{response_format.value}"
+        if cache_key in self._analysis_cache:
+            cached_result, timestamp = self._analysis_cache[cache_key]
+            if (datetime.now() - timestamp).seconds < 60:  # 1 minute cache
+                logger.info("Returning cached message analysis")
+                return cached_result
+        
+        # Default to all analyses if not specified
+        if analyses_needed is None:
+            analyses_needed = {"intent", "sentiment", "emergency", "entities", "routing"}
+        
+        system_prompt = f"""You are an expert conversation analyst for a service company.
+
+        IMPORTANT: You must return a complete JSON structure with ALL required fields.
+        
+        Available intent types:
+        - EMERGENCY, APPOINTMENT_BOOKING, APPOINTMENT_INQUIRY, APPOINTMENT_CHANGE
+        - CONTACT_INFO_REQUEST, CONTACT_INFO_UPDATE, SERVICE_INQUIRY, PRICING_INQUIRY
+        - BUSINESS_INFO, COMPLAINT, GENERAL_INQUIRY
+        
+        Available emergency levels: LIFE_THREATENING, URGENT, HIGH_PRIORITY, ROUTINE
+        
+        Analyze this customer message for: {', '.join(analyses_needed)}
+        
+        Context: {json.dumps(context) if context else 'None'}
+        
+        You MUST provide ALL fields required by the JSON schema, even if some are empty/null.
+        Be especially careful to include all nested objects with their required fields."""
+        
+        parser = PydanticOutputParser(pydantic_object=MessageAnalysis)
+        
+        messages = [
+            SystemMessage(content=system_prompt),
+            HumanMessage(content=f"Customer message: {message}\n\n{parser.get_format_instructions()}")
+        ]
+        
+        with LangSmithTracer(
+            operation_name="comprehensive_message_analysis",
+            agent_name="ai_reasoning",
+            tags=["analysis", "consolidated", response_format.value]
+        ) as tracer:
+            tracer.add_metadata("message_length", len(message))
+            tracer.add_metadata("response_format", response_format.value)
+            tracer.add_metadata("analyses_requested", list(analyses_needed))
+            
+            response = await self.llm.ainvoke(messages)
+            
+            try:
+                result = parser.parse(response.content)
+                
+                # Apply response format filtering
+                if response_format == ResponseFormat.MINIMAL:
+                    # Strip down to essentials
+                    result.entities = {k: v for k, v in result.entities.items() if k in ["phone", "email", "name"]}
+                    result.key_phrases = result.key_phrases[:3]
+                    result.context_references = []
+                    result.intent.secondary_intents = []
+                    result.sentiment.indicators = []
+                elif response_format == ResponseFormat.STANDARD:
+                    # Moderate detail
+                    result.key_phrases = result.key_phrases[:5]
+                    result.intent.secondary_intents = result.intent.secondary_intents[:2]
+                
+                # Cache the result
+                self._analysis_cache[cache_key] = (result, datetime.now())
+                
+                # Clean old cache entries (keep last 100)
+                if len(self._analysis_cache) > 100:
+                    oldest_keys = sorted(self._analysis_cache.keys(), 
+                                       key=lambda k: self._analysis_cache[k][1])[:20]
+                    for key in oldest_keys:
+                        del self._analysis_cache[key]
+                
+                tracer.add_metadata("primary_intent", result.intent.primary_intent.value)
+                tracer.add_metadata("sentiment", result.sentiment.sentiment)
+                tracer.add_metadata("emergency_level", result.emergency.level.value)
+                tracer.add_metadata("suggested_agent", result.suggested_agent)
+                
+                logger.info(f"Message analysis complete: {result.one_line_summary}")
+                return result
+                
+            except Exception as e:
+                logger.error(f"Failed to parse comprehensive analysis: {e}")
+                logger.error(f"LLM Response was: {response.content[:500]}...")
+                
+                # Try to extract partial information from the failed response
+                try:
+                    result = self._parse_partial_response(response.content, message, analyses_needed)
+                    tracer.add_metadata("parsing_mode", "partial_recovery")
+                    logger.info(f"Recovered partial analysis: {result.intent.primary_intent.value}")
+                    return result
+                except Exception as e2:
+                    logger.error(f"Partial parsing also failed: {e2}")
+                    tracer.add_metadata("parsing_mode", "fallback")
+                    return self._create_minimal_analysis(message)
+    
+    def _parse_partial_response(self, response_content: str, message: str, analyses_needed: Set[str]) -> MessageAnalysis:
+        """Try to extract useful information from partially structured response"""
+        import re
+        
+        # Try to extract JSON from response
+        json_match = re.search(r'\{.*\}', response_content, re.DOTALL)
+        if json_match:
+            try:
+                partial_data = json.loads(json_match.group())
+                
+                # Extract intent
+                intent_str = partial_data.get("primary_intent", "GENERAL_INQUIRY")
+                try:
+                    primary_intent = IntentType(intent_str.upper())
+                except ValueError:
+                    primary_intent = IntentType.GENERAL_INQUIRY
+                
+                # Extract sentiment 
+                sentiment_str = partial_data.get("sentiment", "neutral")
+                if sentiment_str not in ["positive", "negative", "neutral"]:
+                    sentiment_str = "neutral"
+                
+                # Extract emergency level
+                emergency_str = partial_data.get("emergency_level", "ROUTINE")
+                try:
+                    emergency_level = EmergencyLevel(emergency_str.upper())
+                except ValueError:
+                    emergency_level = EmergencyLevel.ROUTINE
+                
+                # Extract entities
+                entities = partial_data.get("entities", {})
+                if not isinstance(entities, dict):
+                    entities = {}
+                
+                return MessageAnalysis(
+                    intent=IntentAnalysis(
+                        primary_intent=primary_intent,
+                        secondary_intents=[],
+                        confidence=partial_data.get("confidence", 0.7),
+                        key_entities=partial_data.get("key_entities", entities),
+                        urgency_level=partial_data.get("urgency", "medium"),
+                        reasoning=partial_data.get("reasoning", f"Partial analysis of: {message[:50]}...")
+                    ),
+                    sentiment=SentimentAnalysis(
+                        sentiment=sentiment_str,
+                        emotion=partial_data.get("emotion"),
+                        intensity=0.5,
+                        indicators=[],
+                        confidence=0.7,
+                        reasoning=f"Partial sentiment analysis of message"
+                    ),
+                    emergency=EmergencyAssessment(
+                        level=emergency_level,
+                        requires_immediate_response=emergency_level in [EmergencyLevel.LIFE_THREATENING, EmergencyLevel.URGENT],
+                        emergency_type=None,
+                        confidence=0.7,
+                        reasoning=f"Emergency assessment based on partial data"
+                    ),
+                    entities=entities,
+                    key_phrases=partial_data.get("key_phrases", []),
+                    requires_action=True,
+                    action_type=partial_data.get("action_type", "response_needed"),
+                    context_references=[],
+                    suggested_agent=partial_data.get("suggested_agent", "communication"),
+                    routing_confidence=0.6,
+                    one_line_summary=partial_data.get("summary", f"Partial analysis: {message[:50]}..."),
+                    customer_goal=partial_data.get("customer_goal", "seeking assistance")
+                )
+                
+            except json.JSONDecodeError:
+                pass
+        
+        # If JSON extraction fails, fall back to text analysis
+        return self._create_text_based_analysis(message)
+    
+    def _create_text_based_analysis(self, message: str) -> MessageAnalysis:
+        """Create analysis using simple text patterns when structured parsing fails"""
+        message_lower = message.lower()
+        
+        # Simple intent detection
+        if any(word in message_lower for word in ["emergency", "urgent", "flooding", "burst", "gas", "leak"]):
+            primary_intent = IntentType.EMERGENCY
+            emergency_level = EmergencyLevel.URGENT
+        elif any(word in message_lower for word in ["appointment", "schedule", "book"]):
+            primary_intent = IntentType.APPOINTMENT_BOOKING
+            emergency_level = EmergencyLevel.ROUTINE
+        elif any(word in message_lower for word in ["price", "cost", "rate", "how much"]):
+            primary_intent = IntentType.PRICING_INQUIRY
+            emergency_level = EmergencyLevel.ROUTINE
+        else:
+            primary_intent = IntentType.GENERAL_INQUIRY
+            emergency_level = EmergencyLevel.ROUTINE
+        
+        # Simple sentiment detection
+        if any(word in message_lower for word in ["great", "excellent", "thank", "good", "happy"]):
+            sentiment = "positive"
+        elif any(word in message_lower for word in ["terrible", "awful", "angry", "frustrated", "mad"]):
+            sentiment = "negative"
+        else:
+            sentiment = "neutral"
+            
+        return MessageAnalysis(
+            intent=IntentAnalysis(
+                primary_intent=primary_intent,
+                secondary_intents=[],
+                confidence=0.6,
+                key_entities={},
+                urgency_level="medium" if primary_intent == IntentType.EMERGENCY else "low",
+                reasoning=f"Text-based analysis of: {message[:50]}..."
+            ),
+            sentiment=SentimentAnalysis(
+                sentiment=sentiment,
+                emotion=None,
+                intensity=0.5,
+                indicators=[],
+                confidence=0.6,
+                reasoning="Text-based sentiment analysis"
+            ),
+            emergency=EmergencyAssessment(
+                level=emergency_level,
+                requires_immediate_response=emergency_level == EmergencyLevel.URGENT,
+                emergency_type=None,
+                confidence=0.6,
+                reasoning="Text-based emergency assessment"
+            ),
+            entities={},
+            key_phrases=[],
+            requires_action=True,
+            action_type="response_needed",
+            context_references=[],
+            suggested_agent="communication" if primary_intent != IntentType.EMERGENCY else "emergency",
+            routing_confidence=0.5,
+            one_line_summary=f"Text analysis: {primary_intent.value} request",
+            customer_goal="seeking assistance"
+        )
+
+    def _create_minimal_analysis(self, message: str) -> MessageAnalysis:
+        """Create minimal analysis when comprehensive analysis fails"""
+        return MessageAnalysis(
+            intent=IntentAnalysis(
+                primary_intent=IntentType.GENERAL_INQUIRY,
+                secondary_intents=[],
+                confidence=0.1,
+                key_entities={},
+                urgency_level="low",
+                reasoning="Fallback analysis due to error"
+            ),
+            sentiment=SentimentAnalysis(
+                sentiment="neutral",
+                emotion=None,
+                intensity=0.5,
+                indicators=[],
+                confidence=0.1,
+                reasoning="Unable to analyze sentiment - defaulting to neutral"
+            ),
+            emergency=EmergencyAssessment(
+                level=EmergencyLevel.ROUTINE,
+                requires_immediate_response=False,
+                emergency_type=None,
+                confidence=0.1,
+                reasoning="Unable to assess - defaulting to routine"
+            ),
+            entities={},
+            key_phrases=[],
+            requires_action=True,
+            action_type="general_response",
+            context_references=[],
+            suggested_agent="communication",
+            routing_confidence=0.1,
+            one_line_summary=f"Customer message: {message[:50]}...",
+            customer_goal="Unable to determine"
+        )
 
 
 # Global instance

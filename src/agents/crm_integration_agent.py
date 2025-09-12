@@ -12,6 +12,7 @@ from .base_agent import BaseAgent
 from ..core.config import get_settings
 from ..core.crm_config import get_crm_for_industry_client, CRMIntegrationFactory, CRMIntegration
 from ..core.langsmith_config import LangSmithTracer, trace_agent_method
+from ..core.ai_reasoning import ResponseFormat
 
 logger = logging.getLogger(__name__)
 
@@ -783,10 +784,59 @@ FULL TRANSCRIPT:
             "other_actions": []
         }
     
-    async def _handle_get_contact_data(self, state: Dict[str, Any], tracer) -> Dict[str, Any]:
+    def _filter_contact_data_by_format(self, contact_data, response_format: ResponseFormat):
+        """Filter contact data based on response format requirements"""
+        from ..core.agent_state import ContactData
+        
+        if response_format == ResponseFormat.MINIMAL:
+            # Only essential contact info
+            return ContactData(
+                customer_id=contact_data.customer_id,
+                first_name=contact_data.first_name,
+                last_name=contact_data.last_name,
+                phone=contact_data.phone,
+                # Skip address, email, tags, etc.
+                fetched_at=contact_data.fetched_at
+            )
+        
+        elif response_format == ResponseFormat.STANDARD:
+            # Standard info (skip metadata)
+            return ContactData(
+                customer_id=contact_data.customer_id,
+                first_name=contact_data.first_name,
+                last_name=contact_data.last_name,
+                email=contact_data.email,
+                phone=contact_data.phone,
+                address1=contact_data.address1,
+                city=contact_data.city,
+                state=contact_data.state,
+                postal_code=contact_data.postal_code,
+                country=contact_data.country,
+                # Skip source, tags
+                fetched_at=contact_data.fetched_at
+            )
+        
+        else:  # ResponseFormat.FULL
+            # Return complete data
+            return contact_data
+    
+    async def _handle_get_contact_data(
+        self, 
+        state: Dict[str, Any], 
+        tracer,
+        response_format: ResponseFormat = ResponseFormat.STANDARD
+    ) -> Dict[str, Any]:
         """
         Handle get_contact_data task - enriches state with contact information.
         Called by Master Orchestrator as first step (LangGraph best practice).
+        
+        Args:
+            state: Current agent state
+            tracer: LangSmith tracer
+            response_format: How much contact data to include
+                - MINIMAL: Just name and phone
+                - STANDARD: + email, address
+                - FULL: + all metadata, tags, timestamps
         """
         try:
             customer_id = state.get('customer_id')
@@ -813,11 +863,15 @@ FULL TRANSCRIPT:
             
             # Convert CRM response to ContactData using our helper function
             from ..core.agent_state import create_contact_data_from_crm_response
-            contact_data = create_contact_data_from_crm_response(crm_contact_response)
+            full_contact_data = create_contact_data_from_crm_response(crm_contact_response)
             
-            logger.info(f"✅ Contact data retrieved: {contact_data.get_display_name()}")
+            # Apply response format filtering
+            contact_data = self._filter_contact_data_by_format(full_contact_data, response_format)
+            
+            logger.info(f"✅ Contact data retrieved ({response_format.value}): {contact_data.get_display_name()}")
             tracer.add_metadata("contact_name", contact_data.get_display_name())
             tracer.add_metadata("has_address", bool(contact_data.get_formatted_address()))
+            tracer.add_metadata("response_format", response_format.value)
             
             # Clean up CRM connection
             try:

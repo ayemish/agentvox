@@ -11,7 +11,7 @@ from langchain_core.messages import HumanMessage
 from .base_agent import BaseAgent
 from ..core.config import get_settings
 from ..core.crm_config import get_crm_config, CRMIntegrationFactory
-from ..core.ai_reasoning import get_ai_reasoning
+from ..core.ai_reasoning import get_ai_reasoning, ResponseFormat
 
 logger = logging.getLogger(__name__)
 
@@ -316,6 +316,242 @@ Your tone should adapt to:
         
         return adapted
     
+    async def adapt_message_for_channel(
+        self,
+        message: str,
+        channel: str,
+        strategy: Dict[str, Any] = None,
+        response_format: ResponseFormat = ResponseFormat.STANDARD
+    ) -> Union[str, Dict[str, str]]:
+        """
+        Universal channel adaptation tool - consolidates all channel-specific methods.
+        
+        This replaces _adapt_for_voice, _adapt_for_sms, _adapt_for_email methods
+        following Anthropic's best practice of consolidating related functionality.
+        
+        Args:
+            message: Original message to adapt
+            channel: Target channel (voice, sms, email, chat, etc.)
+            strategy: Communication strategy context
+            response_format: Level of adaptation to apply
+                - MINIMAL: Basic channel requirements only
+                - STANDARD: Full channel optimization
+                - FULL: Maximum personalization and formatting
+        
+        Returns:
+            str for most channels, Dict[str,str] for email (subject + body)
+        """
+        try:
+            strategy = strategy or {}
+            
+            if channel == "voice":
+                return await self._adapt_for_voice_consolidated(message, strategy, response_format)
+            elif channel == "sms":
+                return await self._adapt_for_sms_consolidated(message, strategy, response_format)
+            elif channel == "email":
+                return await self._adapt_for_email_consolidated(message, strategy, response_format)
+            else:
+                # Default to chat-style adaptation
+                return await self._adapt_for_chat(message, strategy, response_format)
+                
+        except Exception as e:
+            logger.error(f"Channel adaptation error for {channel}: {e}")
+            return message if channel != "email" else {"subject": "Service Update", "body": message}
+    
+    async def _adapt_for_voice_consolidated(
+        self, 
+        message: str, 
+        strategy: Dict[str, Any], 
+        response_format: ResponseFormat
+    ) -> str:
+        """Voice adaptation with format control"""
+        urgency = strategy.get("urgency", "normal")
+        
+        # Add urgency prefix based on format
+        prefix = ""
+        if response_format != ResponseFormat.MINIMAL:
+            if urgency == "critical":
+                prefix = "This is urgent. "
+            elif urgency == "high":
+                prefix = "This is important. "
+        
+        if response_format == ResponseFormat.MINIMAL:
+            # Just make it conversational
+            return f"{prefix}{message}"
+        
+        elif response_format == ResponseFormat.STANDARD:
+            # Add natural conversation elements
+            adapted = f"{prefix}{message}"
+            if "appointment" in message.lower():
+                adapted += " Please let me know if this works for you."
+            elif "help" in message.lower():
+                adapted += " I'm here to assist you with anything else you need."
+            return adapted
+        
+        else:  # ResponseFormat.FULL
+            # Maximum voice optimization with AI
+            voice_prompt = f"""
+            Optimize this message for voice delivery with full conversational enhancement:
+            - Natural speech patterns with appropriate pauses
+            - Clear pronunciation cues
+            - Engaging, personalized tone
+            - Under 45 seconds to speak
+            - Add empathy and warmth where appropriate
+            
+            Urgency level: {urgency}
+            Original message: {message}
+            """
+            
+            messages = [HumanMessage(content=voice_prompt)]
+            response = await self._call_llm(messages, temperature=0.7)
+            return f"{prefix}{response}"
+    
+    async def _adapt_for_sms_consolidated(
+        self, 
+        message: str, 
+        strategy: Dict[str, Any], 
+        response_format: ResponseFormat
+    ) -> str:
+        """SMS adaptation with format control"""
+        
+        if response_format == ResponseFormat.MINIMAL:
+            # Just truncate if needed
+            return message[:140] + "..." if len(message) > 140 else message
+        
+        elif response_format == ResponseFormat.STANDARD:
+            # Current SMS logic
+            if len(message) > 140:
+                prompt = f"Make this message concise for SMS (under 140 chars): {message}"
+                messages = [HumanMessage(content=prompt)]
+                adapted = await self._call_llm(messages, temperature=0.3)
+            else:
+                adapted = message
+            
+            # Add SMS-appropriate closing
+            if strategy.get("follow_up_required"):
+                adapted += " Reply STOP to opt out."
+            
+            return adapted
+        
+        else:  # ResponseFormat.FULL  
+            # Maximum SMS optimization with AI
+            sms_prompt = f"""
+            Optimize this message for SMS with full features:
+            - Under 160 characters but complete message
+            - Use appropriate abbreviations if helpful
+            - Add relevant emojis for friendliness
+            - Action-oriented language
+            - Include reply instructions if needed
+            
+            Original message: {message}
+            Follow-up needed: {strategy.get('follow_up_required', False)}
+            """
+            
+            messages = [HumanMessage(content=sms_prompt)]
+            return await self._call_llm(messages, temperature=0.7)
+    
+    async def _adapt_for_email_consolidated(
+        self, 
+        message: str, 
+        strategy: Dict[str, Any], 
+        response_format: ResponseFormat
+    ) -> Dict[str, str]:
+        """Email adaptation with format control"""
+        
+        if response_format == ResponseFormat.MINIMAL:
+            # Basic email format
+            return {
+                "subject": "Service Update",
+                "body": f"Hello,\n\n{message}\n\nBest regards,\nCustomer Support"
+            }
+        
+        elif response_format == ResponseFormat.STANDARD:
+            # Use existing email logic
+            return await self._adapt_for_email(message, {"customer_data": strategy.get("customer_context", {})}, strategy)
+        
+        else:  # ResponseFormat.FULL
+            # Maximum email optimization with AI
+            email_prompt = f"""
+            Create a comprehensive, professional email:
+            - Personalized subject line
+            - Proper greeting and structure  
+            - Well-formatted body with sections if needed
+            - Professional closing
+            - Include relevant call-to-action
+            - Add contact information
+            
+            Core message: {message}
+            Customer context: {strategy.get('customer_context', 'General customer')}
+            Urgency: {strategy.get('urgency', 'normal')}
+            
+            Format as:
+            Subject: [subject line]
+            Body: [complete email body]
+            """
+            
+            messages = [HumanMessage(content=email_prompt)]
+            response = await self._call_llm(messages, temperature=0.7)
+            
+            return self._parse_email_response(response, message)
+    
+    async def _adapt_for_chat(
+        self, 
+        message: str, 
+        strategy: Dict[str, Any], 
+        response_format: ResponseFormat
+    ) -> str:
+        """Chat adaptation for live chat, WhatsApp, etc."""
+        
+        if response_format == ResponseFormat.MINIMAL:
+            return message
+        
+        elif response_format == ResponseFormat.STANDARD:
+            # Friendly chat style
+            return f"Hi! {message} 😊"
+        
+        else:  # ResponseFormat.FULL
+            # Maximum chat engagement
+            chat_prompt = f"""
+            Optimize this message for live chat/messaging:
+            - Friendly, engaging tone
+            - Use appropriate emojis
+            - Break into multiple messages if long
+            - Include follow-up questions to engage
+            - Conversational style
+            
+            Original message: {message}
+            """
+            
+            messages = [HumanMessage(content=chat_prompt)]
+            return await self._call_llm(messages, temperature=0.8)
+    
+    def _parse_email_response(self, response: str, fallback_message: str) -> Dict[str, str]:
+        """Parse LLM email response into subject and body"""
+        try:
+            lines = response.split('\n')
+            subject_line = "Service Update"
+            body = response
+            
+            for i, line in enumerate(lines):
+                if line.lower().startswith('subject:'):
+                    subject_line = line.split(':', 1)[1].strip()
+                    # Body is everything after subject line
+                    remaining_lines = lines[i+1:]
+                    # Skip empty lines and "Body:" prefix
+                    body_lines = []
+                    for body_line in remaining_lines:
+                        clean_line = body_line.strip()
+                        if clean_line and not clean_line.lower().startswith('body:'):
+                            body_lines.append(clean_line)
+                        elif clean_line.lower().startswith('body:'):
+                            body_lines.append(clean_line.split(':', 1)[1].strip())
+                    body = '\n'.join(body_lines)
+                    break
+            
+            return {"subject": subject_line, "body": body or fallback_message}
+        except:
+            return {"subject": "Service Update", "body": fallback_message}
+    
     async def _adapt_for_email(
         self, 
         message: str, 
@@ -603,21 +839,25 @@ If you need immediate assistance, please call us directly.
             update_info = ""
             
             try:
-                # Analyze customer intent with AI reasoning
+                # Use comprehensive analysis for better understanding
                 ai_reasoning = get_ai_reasoning()
-                intent_analysis = await ai_reasoning.analyze_intent(
+                analysis = await ai_reasoning.analyze_message(
                     message=customer_message,
-                    customer_context=state.get("customer_data", {}),
-                    industry=state.get("industry", "general")
+                    context={
+                        "customer_data": state.get("customer_data", {}),
+                        "conversation_history": state.get("conversation_context", []),
+                        "industry": state.get("industry", "general")
+                    },
+                    response_format=ResponseFormat.STANDARD
                 )
                 
                 # Handle contact info requests based on AI understanding
-                if intent_analysis.primary_intent.value == "contact_info_request":
+                if analysis.intent.primary_intent.value == "contact_info_request":
                     contact_info = self._get_contact_info_from_state(state)
-                    logger.info(f"AI detected contact info request, retrieved from state: {bool(contact_info)}")
+                    logger.info(f"AI detected contact info request (confidence: {analysis.intent.confidence})")
                 
                 # Handle contact update requests with contextual understanding
-                elif intent_analysis.primary_intent.value == "contact_info_update":
+                elif analysis.intent.primary_intent.value == "contact_info_update":
                     # Use AI to analyze contextual updates (e.g., "I moved", "change to 9507")
                     contextual_analysis = await ai_reasoning.analyze_contextual_update(
                         message=customer_message,
@@ -634,6 +874,17 @@ If you need immediate assistance, please call us directly.
                         update_info = await self._check_for_contact_updates(customer_message, state.get("customer_id", ""), state)
                     
                     logger.info(f"AI detected contact update: {contextual_analysis.update_type}, has_value: {contextual_analysis.has_new_value}")
+                
+                # Store analysis results in state for other agents to use
+                state["message_analysis"] = {
+                    "intent": analysis.intent.primary_intent.value,
+                    "sentiment": analysis.sentiment.sentiment,
+                    "emotion": analysis.sentiment.emotion,
+                    "summary": analysis.one_line_summary,
+                    "customer_goal": analysis.customer_goal,
+                    "entities": analysis.entities,
+                    "requires_action": analysis.requires_action
+                }
                 
             except Exception as e:
                 logger.warning(f"AI reasoning failed, falling back to keyword matching: {e}")

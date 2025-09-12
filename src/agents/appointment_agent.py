@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage
 
 from .base_agent import BaseAgent
 from ..core.config import get_settings
+from ..core.ai_reasoning import ResponseFormat
 from ..database.client_mvp import get_mvp_database
 from ..database.models_mvp import AppointmentCreate, AppointmentUpdate
 
@@ -597,8 +598,21 @@ Your tone should be:
         # Return next available slots starting from tomorrow
         return await self._get_available_slots(service_type, [], [])
     
-    async def _get_customer_appointments(self, customer_id: str) -> List[Dict[str, Any]]:
-        """Get customer's appointments from GHL (real appointments)"""
+    async def _get_customer_appointments(
+        self, 
+        customer_id: str, 
+        response_format: ResponseFormat = ResponseFormat.STANDARD
+    ) -> List[Dict[str, Any]]:
+        """
+        Get customer's appointments from GHL with format control.
+        
+        Args:
+            customer_id: Customer ID to look up
+            response_format: How much appointment data to include
+                - MINIMAL: Just date/time and status
+                - STANDARD: + service type, location
+                - FULL: + all metadata, notes, calendar info
+        """
         
         try:
             logger.info(f"🔍 APPOINTMENT AGENT: Starting appointment lookup for {customer_id}")
@@ -636,13 +650,55 @@ Your tone should be:
             # Close GHL connection
             await ghl_integration.close()
             
-            return appointments
+            # Apply response format filtering
+            filtered_appointments = self._filter_appointments_by_format(appointments, response_format)
+            logger.info(f"📊 APPOINTMENT AGENT: Filtered to {len(filtered_appointments)} appointments ({response_format.value} format)")
+            
+            return filtered_appointments
             
         except Exception as e:
             logger.error(f"💥 APPOINTMENT AGENT: Exception getting appointments from GHL: {e}")
             import traceback
             logger.error(f"📍 APPOINTMENT AGENT: Full traceback: {traceback.format_exc()}")
             return []
+    
+    def _filter_appointments_by_format(self, appointments: List[Dict[str, Any]], response_format: ResponseFormat) -> List[Dict[str, Any]]:
+        """Filter appointment data based on response format requirements"""
+        if not appointments:
+            return appointments
+        
+        filtered_appointments = []
+        
+        for apt in appointments:
+            if response_format == ResponseFormat.MINIMAL:
+                # Only essential appointment info
+                filtered_apt = {
+                    "appointment_id": apt.get("appointment_id", apt.get("id")),
+                    "scheduled_time": apt.get("scheduled_time", apt.get("startTime")),
+                    "status": apt.get("status", apt.get("appointmentStatus", "confirmed"))
+                }
+            
+            elif response_format == ResponseFormat.STANDARD:
+                # Standard appointment info
+                filtered_apt = {
+                    "appointment_id": apt.get("appointment_id", apt.get("id")),
+                    "scheduled_time": apt.get("scheduled_time", apt.get("startTime")),
+                    "end_time": apt.get("end_time", apt.get("endTime")),
+                    "status": apt.get("status", apt.get("appointmentStatus", "confirmed")),
+                    "title": apt.get("title", apt.get("service", "Service Appointment")),
+                    "service_type": apt.get("service_type", apt.get("service")),
+                    "location": apt.get("location", apt.get("address"))
+                }
+            
+            else:  # ResponseFormat.FULL
+                # Complete appointment data
+                filtered_apt = apt.copy()
+            
+            # Only include if we have essential data
+            if filtered_apt.get("scheduled_time"):
+                filtered_appointments.append(filtered_apt)
+        
+        return filtered_appointments
     
     async def _generate_appointment_response(
         self,
