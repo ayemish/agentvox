@@ -36,15 +36,88 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
         # Debug: Log the full webhook data structure  
         logger.info(f"🔍 GHL WEBHOOK DEBUG: Full data received: {webhook_data}")
         
-        # ALLOW ALL REQUESTS FOR DEBUGGING - Log and return success
-        logger.info(f"🚀 WEBHOOK RECEIVED: Processing any payload for debugging")
+        # Extract data from actual GHL webhook format
+        contact_id = webhook_data.get("contact_id")
+        message_data = webhook_data.get("message", {})
+        message_body = message_data.get("body", "")
+        message_type = webhook_data.get("customData", {}).get("messageType", "SMS")
         
-        # Return immediate success response for any request
+        # Determine event type based on message presence
+        event_type = "InboundMessage" if message_body else "unknown"
+        
+        logger.info(f"📨 Received GHL webhook: {event_type} from contact {contact_id}")
+        
+        # Only process inbound message events
+        if event_type not in ["InboundMessage", "ProviderInboundMessage"]:
+            logger.info(f"Ignoring webhook type: {event_type}")
+            return {"status": "ignored", "reason": f"Not processing {event_type}"}
+        
+        if not contact_id:
+            logger.error("No contact ID in webhook")
+            return {"status": "error", "message": "Missing contact ID"}
+        
+        if not message_body:
+            logger.info("No message content found")
+            return {"status": "ignored", "reason": "No message content"}
+        
+        
+        # Extract additional contact info from GHL payload
+        contact_name = webhook_data.get("full_name", "")
+        contact_phone = webhook_data.get("phone", "")
+        contact_email = webhook_data.get("email", "")
+        first_name = webhook_data.get("first_name", "")
+        last_name = webhook_data.get("last_name", "")
+        location_id = webhook_data.get("location", {}).get("id", "")
+        
+        # Map message type to channel
+        channel_map = {
+            "TYPE_EMAIL": "email",
+            "TYPE_SMS": "sms", 
+            "TYPE_FACEBOOK": "facebook",
+            "TYPE_INSTAGRAM": "instagram",
+            "TYPE_WHATSAPP": "whatsapp",
+            "TYPE_LIVE_CHAT": "webchat"
+        }
+        detected_channel = channel_map.get(message_type, "sms")
+        
+        logger.info(f"🎯 Detected channel: {detected_channel} from message_type: {message_type}")
+        
+        # Build state for AI processing
+        state = {
+            "customer_id": contact_id,
+            "phone_number": contact_phone,
+            "current_message": message_body,
+            "channel": detected_channel,
+            "customer_data": {
+                "first_name": first_name,
+                "last_name": last_name,
+                "full_name": contact_name,
+                "email": contact_email,
+                "phone": contact_phone
+            },
+            "webhook_data": webhook_data,  # Preserve full webhook for response
+            "location_id": location_id,
+            "channel_metadata": {
+                "conversation_id": webhook_data.get("conversationId"),
+                "message_id": webhook_data.get("messageId"),
+                "timestamp": webhook_data.get("dateAdded"),
+                "thread_id": webhook_data.get("emailMessageId"),  # For email threading
+                "alt_id": webhook_data.get("altId")  # For FB/IG threading
+            },
+            "urgency": "normal",  # Will be determined by agents
+            "conversation_context": {},
+            "conversation_id": None  # Will be found/created using customer + channel
+        }
+        
+        # Process with AI agents asynchronously
+        background_tasks.add_task(process_ghl_message, state)
+        
+        # Return immediate response to GHL
         return {
             "status": "received", 
-            "message": "Webhook logged successfully",
-            "data_keys": list(webhook_data.keys()) if webhook_data else [],
-            "debug": True
+            "message": "Processing message",
+            "contact_id": contact_id,
+            "channel": detected_channel
         }
         
         
