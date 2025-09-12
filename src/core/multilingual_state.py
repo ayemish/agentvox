@@ -248,3 +248,6 @@ class MultilingualAgentState(TypedDict):
     requires_human_escalation: bool
     requires_clarification: Optional[Dict[str, Any]]  # For missing info requests
     errors: List[str]
+    
+    # Original webhook data (for accessing GHL contact info)
+    webhook_data: Optional[Dict[str, Any]]

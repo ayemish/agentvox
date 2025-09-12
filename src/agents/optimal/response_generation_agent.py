@@ -170,6 +170,9 @@ Customer Profile:
 - Name: {customer_profile.get_display_name()}
 - Preferred Language: {customer_profile.preferred_language.value}
 - Industry: {customer_profile.industry.value}
+- Phone: {customer_profile.phone}
+- Email: {customer_profile.email if customer_profile.email else 'Not provided'}
+- Address: {f"{customer_profile.address1}, {customer_profile.city} {customer_profile.state} {customer_profile.postal_code}" if customer_profile.address1 else 'Not provided'}
 - History: {len(conversation_history)} previous messages
 
 Intent Analysis:

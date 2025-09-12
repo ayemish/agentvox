@@ -38,11 +38,24 @@ class CustomerIntelligenceAgent:
             # Step 1: Load customer from primary database
             customer_profile = await self._load_unified_customer_profile(customer_id)
             
-            # Step 2: Enrich from CRM systems
+            # Step 2: Enrich from webhook data first (if available)
+            webhook_data = state.get("webhook_data", {})
+            if webhook_data and not customer_profile:
+                # Create profile from webhook data
+                customer_profile = await self._create_customer_profile_from_webhook(
+                    customer_id,
+                    webhook_data,
+                    detected_language.get("detected_language", SupportedLanguage.ENGLISH)
+                )
+            elif customer_profile and webhook_data:
+                # Enrich existing profile with webhook data
+                self._enrich_profile_from_webhook(customer_profile, webhook_data)
+            
+            # Step 3: Enrich from CRM systems
             if customer_profile:
                 await self._enrich_from_crm_systems(customer_profile)
             else:
-                # Create new customer profile
+                # Create basic profile if no webhook data
                 customer_profile = await self._create_customer_profile(
                     customer_id, 
                     detected_language.get("detected_language", SupportedLanguage.ENGLISH)
@@ -191,6 +204,63 @@ class CustomerIntelligenceAgent:
             primary_crm=CRMSystem.GOHIGHLEVEL,
             industry=industry
         )
+    
+    async def _create_customer_profile_from_webhook(self, 
+                                                   customer_id: str, 
+                                                   webhook_data: Dict[str, Any],
+                                                   detected_language: SupportedLanguage) -> Optional[CustomerProfile]:
+        """Create customer profile from webhook data"""
+        try:
+            # Extract all available data from webhook
+            profile = CustomerProfile(
+                id=customer_id,
+                phone=webhook_data.get("phone", customer_id),
+                email=webhook_data.get("email"),
+                first_name=webhook_data.get("first_name"),
+                last_name=webhook_data.get("last_name"),
+                address1=webhook_data.get("address1"),
+                city=webhook_data.get("city"),
+                state=webhook_data.get("state"),
+                postal_code=webhook_data.get("postal_code"),
+                country=webhook_data.get("country", "US"),
+                preferred_language=detected_language,
+                detected_language=detected_language,
+                primary_crm=CRMSystem.GOHIGHLEVEL,
+                crm_contact_ids={CRMSystem.GOHIGHLEVEL: customer_id},
+                industry=Industry.PLUMBING  # Default, should be enriched from settings
+            )
+            
+            return profile
+            
+        except Exception as e:
+            logger.error(f"Failed to create customer from webhook: {e}")
+            # Return basic profile even if save fails
+            return CustomerProfile(
+                id=customer_id,
+                phone=webhook_data.get("phone", customer_id),
+                preferred_language=detected_language,
+                primary_crm=CRMSystem.GOHIGHLEVEL,
+                crm_contact_ids={CRMSystem.GOHIGHLEVEL: customer_id},
+                industry=Industry.PLUMBING
+            )
+    
+    def _enrich_profile_from_webhook(self, customer_profile: CustomerProfile, webhook_data: Dict[str, Any]) -> None:
+        """Enrich existing profile with webhook data"""
+        # Update any missing fields with webhook data
+        if not customer_profile.address1 and webhook_data.get("address1"):
+            customer_profile.address1 = webhook_data.get("address1")
+        if not customer_profile.city and webhook_data.get("city"):
+            customer_profile.city = webhook_data.get("city")
+        if not customer_profile.state and webhook_data.get("state"):
+            customer_profile.state = webhook_data.get("state")
+        if not customer_profile.postal_code and webhook_data.get("postal_code"):
+            customer_profile.postal_code = webhook_data.get("postal_code")
+        if not customer_profile.email and webhook_data.get("email"):
+            customer_profile.email = webhook_data.get("email")
+        if not customer_profile.first_name and webhook_data.get("first_name"):
+            customer_profile.first_name = webhook_data.get("first_name")
+        if not customer_profile.last_name and webhook_data.get("last_name"):
+            customer_profile.last_name = webhook_data.get("last_name")
     
     async def _load_industry_catalog(self, industry: Industry) -> IndustryServiceCatalog:
         """Load industry-specific service catalog"""

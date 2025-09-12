@@ -172,7 +172,8 @@ class OptimalLangGraphFlow:
                 completed=False,
                 requires_human_escalation=False,
                 requires_clarification=None,
-                errors=[]
+                errors=[],
+                webhook_data=webhook_data
             )
             
             # Process through the workflow
