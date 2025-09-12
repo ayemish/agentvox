@@ -108,7 +108,7 @@ class StatePersistenceService:
             # Try to find existing customer by phone or CRM ID
             existing_customer = None
             if contact_data.phone:
-                industry_key = state.get("industry_name", "general")
+                industry_key = state.get("industry_name", "plumbing")
                 existing_customer = await db.get_customer_by_phone(industry_key, contact_data.phone)
             
             if existing_customer:
@@ -136,7 +136,7 @@ class StatePersistenceService:
             else:
                 # Create new customer
                 customer_data = CustomerCreate(
-                    industry_key=state.get("industry_name", "general"),
+                    industry_key=state.get("industry_name", "plumbing"),
                     external_crm_id=customer_id,
                     first_name=contact_data.first_name,
                     last_name=contact_data.last_name,
@@ -225,7 +225,7 @@ class StatePersistenceService:
                     urgency_detected=state.get("priority_level", 0) >= 4,
                     sentiment_overall=state.get("sentiment", "neutral"),
                     ai_confidence_score=state.get("confidence", 0.8),
-                    industry_context=state.get("industry_name", "general"),
+                    industry_context=state.get("industry_name", "plumbing"),
                     metadata={
                         "first_message": state.get("current_message", ""),
                         "agents_involved": state.get("agents_involved", []),

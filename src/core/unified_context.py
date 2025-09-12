@@ -28,8 +28,19 @@ class UnifiedContextManager:
         try:
             db = await get_mvp_database()
             
-            # Get customer data
+            # Get customer data (customer_id could be GHL contact ID, not UUID)
+            # Try by ID first, then by phone if it's a GHL contact ID
             customer_result = db.client.table("customers").select("*").eq("id", customer_id).execute()
+            
+            # If not found by ID, try finding by external identifiers in metadata
+            if not customer_result.data:
+                # Search by contact ID in CRM contacts or metadata
+                all_customers = db.client.table("customers").select("*").execute()
+                customer_result.data = [
+                    customer for customer in all_customers.data 
+                    if customer.get("metadata", {}).get("ghl_contact_id") == customer_id
+                    or customer.get("crm_contacts", {}).get("ghl") == customer_id
+                ]
             
             if not customer_result.data:
                 logger.warning(f"Customer {customer_id} not found")
@@ -256,10 +267,20 @@ class UnifiedContextManager:
                 response_format="json"
             )
             
-            # Parse AI response and update context
+            # Handle AI response (could be string or object)
             import json
             try:
-                ai_updates = json.loads(ai_response)
+                # Try to extract JSON from AI response if it's an analysis object
+                if hasattr(ai_response, 'intent') and hasattr(ai_response.intent, 'primary_intent'):
+                    # This is an analysis response, use fallback update
+                    return self._fallback_context_update(current_context, new_interaction)
+                
+                # Try to parse as JSON string
+                if isinstance(ai_response, str):
+                    ai_updates = json.loads(ai_response)
+                else:
+                    # Convert response object to dict
+                    ai_updates = {}
                 
                 # Update context with AI insights
                 updated_context = current_context.copy()
@@ -278,8 +299,8 @@ class UnifiedContextManager:
                 
                 return updated_context
                 
-            except json.JSONDecodeError:
-                logger.warning("AI response was not valid JSON, using fallback update")
+            except (json.JSONDecodeError, AttributeError, TypeError):
+                logger.warning("AI response parsing failed, using fallback update")
                 return self._fallback_context_update(current_context, new_interaction)
                 
         except Exception as e:
@@ -390,12 +411,23 @@ class UnifiedContextManager:
         try:
             db = await get_mvp_database()
             
-            # Get current customer data
-            current_customer = db.client.table("customers").select("metadata").eq("id", customer_id).execute()
+            # Get current customer data (handle GHL contact IDs)
+            current_customer = db.client.table("customers").select("*").eq("id", customer_id).execute()
             
+            # If not found by UUID, search by GHL contact ID
             if not current_customer.data:
-                logger.error(f"Customer {customer_id} not found for context save")
-                return
+                all_customers = db.client.table("customers").select("*").execute()
+                matching_customers = [
+                    customer for customer in all_customers.data 
+                    if customer.get("metadata", {}).get("ghl_contact_id") == customer_id
+                    or customer.get("crm_contacts", {}).get("ghl") == customer_id
+                ]
+                if matching_customers:
+                    current_customer.data = matching_customers
+                    customer_id = matching_customers[0]["id"]  # Use the actual UUID
+                else:
+                    logger.error(f"Customer {customer_id} not found for context save")
+                    return
             
             # Update metadata with unified context
             current_metadata = current_customer.data[0].get("metadata", {})
