@@ -246,4 +246,5 @@ class MultilingualAgentState(TypedDict):
     next_agent: str
     completed: bool
     requires_human_escalation: bool
+    requires_clarification: Optional[Dict[str, Any]]  # For missing info requests
     errors: List[str]

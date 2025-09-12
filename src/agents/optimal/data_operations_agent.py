@@ -48,6 +48,21 @@ class DataOperationsAgent:
                 customer_profile.industry
             )
             
+            # Check if this was a data update request but no data was provided
+            if not data_updates and intent_analysis.primary_intent in [
+                IntentType.CONTACT_INFO_UPDATE,
+                IntentType.APPOINTMENT_CHANGE,
+                IntentType.APPOINTMENT_RESCHEDULE
+            ]:
+                # Set flag for clarification needed
+                state["requires_clarification"] = {
+                    "type": intent_analysis.primary_intent.value,
+                    "missing_info": self._determine_missing_info(intent_analysis.primary_intent, current_message.content),
+                    "confidence": intent_analysis.confidence
+                }
+                state["next_agent"] = "response_generation"
+                return state
+            
             if not data_updates:
                 state["next_agent"] = "response_generation"
                 return state
@@ -201,6 +216,41 @@ Be culturally sensitive to different address formats and naming conventions."""
         except Exception as e:
             logger.error(f"Data extraction failed: {e}")
             return {}
+    
+    def _determine_missing_info(self, intent: IntentType, message: str) -> str:
+        """Determine what information is missing based on intent and message"""
+        
+        missing_info_map = {
+            IntentType.CONTACT_INFO_UPDATE: {
+                "keywords": ["address", "phone", "email", "number", "contact"],
+                "default": "contact information",
+                "specific": {
+                    "address": "new address",
+                    "phone": "new phone number", 
+                    "email": "new email address",
+                    "number": "new phone number"
+                }
+            },
+            IntentType.APPOINTMENT_CHANGE: {
+                "keywords": ["date", "time", "reschedule", "move"],
+                "default": "new appointment date and time",
+                "specific": {
+                    "date": "new date",
+                    "time": "new time",
+                    "reschedule": "new date and time"
+                }
+            }
+        }
+        
+        info_config = missing_info_map.get(intent, {"default": "required information"})
+        message_lower = message.lower()
+        
+        # Check for specific keywords to determine what they want to update
+        for keyword, missing in info_config.get("specific", {}).items():
+            if keyword in message_lower:
+                return missing
+        
+        return info_config.get("default", "required information")
     
     async def _handle_contact_updates(self, 
                                     contact_info: Dict[str, Any], 

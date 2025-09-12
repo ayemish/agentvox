@@ -139,6 +139,11 @@ class OptimalLangGraphFlow:
             message_content = webhook_data.get("message", {}).get("body", "")
             channel = webhook_data.get("channel", "sms")
             
+            # Handle empty messages
+            if not message_content or not message_content.strip():
+                logger.warning(f"Empty message received from {customer_id}")
+                message_content = "[Customer sent an empty message]"
+            
             # Create multilingual message
             current_message = MultilingualMessage(
                 content=message_content,
@@ -166,6 +171,7 @@ class OptimalLangGraphFlow:
                 next_agent="language_intelligence",
                 completed=False,
                 requires_human_escalation=False,
+                requires_clarification=None,
                 errors=[]
             )
             

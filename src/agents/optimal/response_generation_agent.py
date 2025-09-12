@@ -49,6 +49,12 @@ class ResponseGenerationAgent:
                     preferred_language, 
                     customer_profile.industry if customer_profile else Industry.PLUMBING
                 )
+            elif state.get("requires_clarification"):
+                response = await self._generate_clarification_response(
+                    state["requires_clarification"],
+                    preferred_language,
+                    customer_profile.industry if customer_profile else Industry.PLUMBING
+                )
             elif state.get("errors"):
                 response = await self._generate_error_response(
                     state["errors"], 
@@ -225,6 +231,52 @@ Generate an appropriate response.""")
                 customer_profile.preferred_language,
                 current_message
             )
+    
+    async def _generate_clarification_response(self,
+                                              clarification_info: Dict[str, Any],
+                                              language: SupportedLanguage,
+                                              industry: Industry) -> MultilingualResponse:
+        """Generate response asking for missing information"""
+        
+        missing_info = clarification_info.get("missing_info", "required information")
+        intent_type = clarification_info.get("type", "update")
+        
+        # Language-specific clarification templates
+        clarification_templates = {
+            SupportedLanguage.ENGLISH: {
+                "contact_info_update": f"I'd be happy to update your information. Could you please provide your {missing_info}?",
+                "appointment_change": f"I can help you reschedule your appointment. What {missing_info} would work best for you?",
+                "default": f"I understand you'd like to make an update. Could you please provide the {missing_info}?"
+            },
+            SupportedLanguage.SPANISH: {
+                "contact_info_update": f"Con gusto actualizaré su información. ¿Podría proporcionarme su {missing_info}?",
+                "appointment_change": f"Puedo ayudarle a reprogramar su cita. ¿Qué {missing_info} le funcionaría mejor?",
+                "default": f"Entiendo que desea hacer una actualización. ¿Podría proporcionar {missing_info}?"
+            },
+            SupportedLanguage.RUSSIAN: {
+                "contact_info_update": f"Я с удовольствием обновлю вашу информацию. Не могли бы вы предоставить {missing_info}?",
+                "appointment_change": f"Я могу помочь вам перенести встречу. Какие {missing_info} вам подойдут?",
+                "default": f"Я понимаю, что вы хотите внести изменения. Не могли бы вы предоставить {missing_info}?"
+            }
+        }
+        
+        # Get language-specific templates or fall back to English
+        lang_templates = clarification_templates.get(language, clarification_templates[SupportedLanguage.ENGLISH])
+        
+        # Get intent-specific template or use default
+        template = lang_templates.get(intent_type, lang_templates.get("default", ""))
+        
+        # Add industry-specific politeness
+        if industry in [Industry.MEDICAL_SPAS, Industry.LAW_FIRMS]:
+            template = "Thank you for contacting us. " + template
+        
+        return MultilingualResponse(
+            primary_language=language,
+            content=template,
+            channel=Channel.SMS,
+            culturally_adapted=True,
+            cultural_notes=f"Clarification request for {missing_info}"
+        )
     
     async def _generate_escalation_response(self,
                                           language: SupportedLanguage,
