@@ -29,21 +29,34 @@ class UnifiedContextManager:
             db = await get_mvp_database()
             
             # Get customer data (customer_id could be GHL contact ID, not UUID)
-            # Try by ID first, then by phone if it's a GHL contact ID
-            customer_result = db.client.table("customers").select("*").eq("id", customer_id).execute()
+            # Try by UUID first, but handle invalid UUID format gracefully
+            customer_result = None
+            try:
+                customer_result = db.client.table("customers").select("*").eq("id", customer_id).execute()
+            except Exception as e:
+                # If UUID format is invalid, this will fail - that's expected for CRM contact IDs
+                logger.debug(f"UUID query failed (expected for CRM contact IDs): {e}")
+                customer_result = type('MockResult', (), {'data': []})()  # Empty result
             
             # If not found by UUID, search by CRM contact ID
             if not customer_result.data:
-                # First try crm_contacts field (JSON contains CRM IDs)
-                crm_search = db.client.table("customers").select("*").contains("crm_contacts", {"ghl": customer_id}).execute()
+                # Search by CRM contact ID using JSON path query
+                try:
+                    # Try different CRM types
+                    crm_types = ["ghl", "salesforce", "hubspot", "boulevard"]
+                    for crm_type in crm_types:
+                        crm_search = db.client.table("customers").select("*").eq(f"crm_contacts->>{crm_type}", customer_id).execute()
+                        if crm_search.data:
+                            customer_result.data = crm_search.data
+                            logger.info(f"Found customer by {crm_type} contact ID: {customer_id}")
+                            break
+                except Exception as e:
+                    logger.warning(f"CRM search failed: {e}")
                 
-                if crm_search.data:
-                    customer_result.data = crm_search.data
-                else:
-                    # Fallback: search by phone if customer_id looks like a phone
-                    if customer_id.startswith("+"):
-                        phone_search = db.client.table("customers").select("*").eq("phone", customer_id).execute()
-                        customer_result.data = phone_search.data
+                # Fallback: search by phone if customer_id looks like a phone
+                if not customer_result.data and customer_id.startswith("+"):
+                    phone_search = db.client.table("customers").select("*").eq("phone", customer_id).execute()
+                    customer_result.data = phone_search.data
             
             if not customer_result.data:
                 logger.warning(f"Customer {customer_id} not found")
@@ -140,16 +153,18 @@ class UnifiedContextManager:
             
             # Get conversation history across all channels
             conversations_result = db.client.table("conversations").select(
-                "channel, summary, context, started_at, outcome"
+                "id, channel, summary, context, started_at, outcome"
             ).eq("customer_id", customer_id).order("started_at", desc=True).limit(10).execute()
             
             # Get recent messages for more context
-            messages_result = db.client.table("messages").select(
-                "content, sender_type, created_at, channel_metadata"
-            ).in_(
-                "conversation_id", 
-                [conv["id"] for conv in conversations_result.data] if conversations_result.data else []
-            ).order("created_at", desc=True).limit(20).execute()
+            messages_result = None
+            if conversations_result.data:
+                conversation_ids = [conv["id"] for conv in conversations_result.data]
+                messages_result = db.client.table("messages").select(
+                    "content, sender_type, created_at, channel_metadata"
+                ).in_("conversation_id", conversation_ids).order("created_at", desc=True).limit(20).execute()
+            else:
+                messages_result = type('MockResult', (), {'data': []})()  # Empty result
             
             # Initialize context from customer metadata
             initial_context = self._create_empty_context()
@@ -270,41 +285,10 @@ class UnifiedContextManager:
                 response_format="json"
             )
             
-            # Handle AI response (could be string or object)
-            import json
-            try:
-                # Try to extract JSON from AI response if it's an analysis object
-                if hasattr(ai_response, 'intent') and hasattr(ai_response.intent, 'primary_intent'):
-                    # This is an analysis response, use fallback update
-                    return self._fallback_context_update(current_context, new_interaction)
-                
-                # Try to parse as JSON string
-                if isinstance(ai_response, str):
-                    ai_updates = json.loads(ai_response)
-                else:
-                    # Convert response object to dict
-                    ai_updates = {}
-                
-                # Update context with AI insights
-                updated_context = current_context.copy()
-                updated_context["summary"] = ai_updates.get("summary", current_context.get("summary", ""))
-                updated_context["key_facts"] = ai_updates.get("key_facts", current_context.get("key_facts", []))
-                updated_context["preferences"].update(ai_updates.get("preferences", {}))
-                
-                # Update metadata
-                updated_context["last_updated"] = datetime.now().isoformat()
-                updated_context["interaction_count"] = current_context.get("interaction_count", 0) + 1
-                
-                # Track channel usage
-                current_channels = set(current_context.get("channels_used", []))
-                current_channels.add(new_interaction.get("channel", "unknown"))
-                updated_context["channels_used"] = list(current_channels)
-                
-                return updated_context
-                
-            except (json.JSONDecodeError, AttributeError, TypeError):
-                logger.warning("AI response parsing failed, using fallback update")
-                return self._fallback_context_update(current_context, new_interaction)
+            # For now, use fallback update until AI integration is properly configured
+            # The AI reasoning integration has complex response formats that need proper handling
+            logger.info("Using fallback context update (AI integration being simplified)")
+            return self._fallback_context_update(current_context, new_interaction)
                 
         except Exception as e:
             logger.error(f"AI context update failed: {e}")
@@ -315,10 +299,10 @@ class UnifiedContextManager:
         current_context: Dict[str, Any], 
         new_interaction: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Fallback context update without AI"""
+        """Intelligent fallback context update without AI"""
         updated_context = current_context.copy()
         
-        # Simple updates
+        # Update metadata
         updated_context["last_updated"] = datetime.now().isoformat()
         updated_context["interaction_count"] = current_context.get("interaction_count", 0) + 1
         
@@ -327,12 +311,49 @@ class UnifiedContextManager:
         current_channels.add(new_interaction.get("channel", "unknown"))
         updated_context["channels_used"] = list(current_channels)
         
-        # Add basic fact if urgent
+        # Smart summary updates
+        customer_message = new_interaction.get("message", "").lower()
+        intent = new_interaction.get("intent", "")
+        
+        # Update summary with interaction insights
+        if not updated_context.get("summary"):
+            updated_context["summary"] = f"Customer has contacted via {new_interaction.get('channel', 'unknown')}"
+        else:
+            # Add channel info if new
+            current_summary = updated_context["summary"]
+            channel = new_interaction.get("channel", "unknown")
+            if channel not in current_summary and len(updated_context["channels_used"]) > 1:
+                updated_context["summary"] += f". Also contacted via {channel}"
+        
+        # Smart key facts extraction
+        facts = updated_context.get("key_facts", [])
+        
+        # Emergency contact
         if new_interaction.get("urgency") == "emergency":
-            facts = updated_context.get("key_facts", [])
-            if "emergency contact" not in ' '.join(facts).lower():
+            if not any("emergency" in fact.lower() for fact in facts):
                 facts.append("Has contacted for emergency services")
-                updated_context["key_facts"] = facts
+        
+        # Contact info requests
+        if "contact_info" in intent or any(word in customer_message for word in ["address", "phone", "email", "contact"]):
+            if not any("contact info" in fact.lower() for fact in facts):
+                facts.append("Has requested contact information")
+        
+        # Service requests
+        if any(word in customer_message for word in ["schedule", "appointment", "service", "repair", "fix"]):
+            if not any("service" in fact.lower() for fact in facts):
+                facts.append("Has requested service/appointment")
+        
+        updated_context["key_facts"] = facts
+        
+        # Basic preferences
+        preferences = updated_context.get("preferences", {})
+        
+        # Preferred contact method
+        channel = new_interaction.get("channel")
+        if channel and channel != "unknown":
+            preferences["preferred_contact"] = channel
+            
+        updated_context["preferences"] = preferences
         
         return updated_context
     
@@ -415,21 +436,33 @@ class UnifiedContextManager:
             db = await get_mvp_database()
             
             # Get current customer data (handle GHL contact IDs)
-            current_customer = db.client.table("customers").select("*").eq("id", customer_id).execute()
+            current_customer = None
+            try:
+                current_customer = db.client.table("customers").select("*").eq("id", customer_id).execute()
+            except Exception as e:
+                # UUID format invalid - expected for CRM contact IDs
+                logger.debug(f"UUID query failed in save method: {e}")
+                current_customer = type('MockResult', (), {'data': []})()  # Empty result
             
-            # If not found by UUID, search by GHL contact ID
+            # If not found by UUID, search by CRM contact ID
             if not current_customer.data:
-                all_customers = db.client.table("customers").select("*").execute()
-                matching_customers = [
-                    customer for customer in all_customers.data 
-                    if customer.get("metadata", {}).get("ghl_contact_id") == customer_id
-                    or customer.get("crm_contacts", {}).get("ghl") == customer_id
-                ]
-                if matching_customers:
-                    current_customer.data = matching_customers
-                    customer_id = matching_customers[0]["id"]  # Use the actual UUID
-                else:
-                    logger.error(f"Customer {customer_id} not found for context save")
+                try:
+                    # Search by CRM contact ID using JSON path query
+                    crm_types = ["ghl", "salesforce", "hubspot", "boulevard"]
+                    for crm_type in crm_types:
+                        crm_search = db.client.table("customers").select("*").eq(f"crm_contacts->>{crm_type}", customer_id).execute()
+                        if crm_search.data:
+                            current_customer.data = crm_search.data
+                            customer_id = crm_search.data[0]["id"]  # Use the actual UUID
+                            logger.info(f"Found customer for context save by {crm_type} contact ID")
+                            break
+                    
+                    if not current_customer.data:
+                        logger.error(f"Customer {customer_id} not found for context save")
+                        return
+                        
+                except Exception as e:
+                    logger.error(f"Customer search failed for context save: {e}")
                     return
             
             # Update metadata with unified context

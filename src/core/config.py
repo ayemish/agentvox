@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     supabase_url: Optional[str] = Field(None, description="Supabase project URL")
     supabase_anon_key: Optional[str] = Field(None, alias="SUPABASE_KEY", description="Supabase anon key")
     supabase_service_key: Optional[str] = Field(None, alias="SUPABASE_SERVICE_ROLE_KEY", description="Supabase service key")
+    supabase_db_password: Optional[str] = Field(None, description="Supabase database password for direct connections")
+    supabase_db_user: Optional[str] = Field(None, description="Supabase database user for direct connections")
+    supabase_db_name: Optional[str] = Field(None, description="Supabase database name")
+    supabase_db_host: Optional[str] = Field(None, description="Supabase database host")
+    supabase_db_port: int = Field(5432, description="Supabase database port")
     
     # Redis Configuration
     redis_url: str = Field("redis://localhost:6379", description="Redis connection URL")
