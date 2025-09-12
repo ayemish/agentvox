@@ -1083,3 +1083,12 @@ class GHLIntegration(CRMIntegration):
         if self.session:
             await self.session.close()
             self.session = None
+    
+    async def __aenter__(self):
+        """Context manager entry"""
+        await self.authenticate()
+        return self
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        """Context manager exit - ensure cleanup"""
+        await self.close()

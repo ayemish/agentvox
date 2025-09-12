@@ -130,63 +130,64 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
         
         # Import fast function handlers for real-time voice calls
         from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
-        handler = FastVAPIFunctionHandler()
         
-        # Handle multiple tool calls (VAPI can send multiple)
-        results = []
-        for tool_call in tool_calls:
-            # VAPI can send tool calls in different formats - handle both
-            function_name = None
-            arguments = {}
-            tool_call_id = tool_call.get("id", "unknown")
-            
-            # Format 1: tool_call has "function" object with "name" and "arguments"
-            if "function" in tool_call:
-                function_data = tool_call.get("function", {})
-                function_name = function_data.get("name")
-                arguments = function_data.get("arguments", {})
-            
-            # Format 2: tool_call has "name" and "arguments" at root level
-            elif "name" in tool_call:
-                function_name = tool_call.get("name")
-                arguments = tool_call.get("arguments", {})
-            
-            # Parse arguments - could be string or dict
-            if isinstance(arguments, str):
-                try:
-                    arguments = json.loads(arguments)
-                except json.JSONDecodeError:
-                    logger.error(f"Failed to parse arguments: {arguments}")
-                    arguments = {}
-            
-            logger.info(f"Processing function: {function_name} with args: {arguments}")
-            
-            # Call the function handler
-            result = await handler.handle_function_call(function_name, arguments, call_id)
-            
-            logger.info(f"Function {function_name} returned: {result}")
-            
-            # Format result for this tool call based on success
-            if result.get("success", False):
-                # Successful function call - return the actual data as a single-line string
-                response_data = {k: v for k, v in result.items() if k != "success"}
-                # VAPI requires result to be a string, not an object
-                # Ensure no line breaks in the JSON string (VAPI requirement)
-                result_string = json.dumps(response_data, separators=(',', ':')) if response_data else "Success"
-                tool_result = {
-                    "toolCallId": tool_call_id,
-                    "result": result_string
-                }
-            else:
-                # Failed function call - return error as single-line string
-                error_message = result.get("error", "Function failed")
-                # Ensure error message is a single line (remove any line breaks)
-                error_message = error_message.replace('\n', ' ').replace('\r', ' ')
-                tool_result = {
-                    "toolCallId": tool_call_id, 
-                    "error": error_message
-                }
-            results.append(tool_result)
+        # Use context manager to ensure proper cleanup
+        async with FastVAPIFunctionHandler() as handler:
+            # Handle multiple tool calls (VAPI can send multiple)
+            results = []
+            for tool_call in tool_calls:
+                # VAPI can send tool calls in different formats - handle both
+                function_name = None
+                arguments = {}
+                tool_call_id = tool_call.get("id", "unknown")
+                
+                # Format 1: tool_call has "function" object with "name" and "arguments"
+                if "function" in tool_call:
+                    function_data = tool_call.get("function", {})
+                    function_name = function_data.get("name")
+                    arguments = function_data.get("arguments", {})
+                
+                # Format 2: tool_call has "name" and "arguments" at root level
+                elif "name" in tool_call:
+                    function_name = tool_call.get("name")
+                    arguments = tool_call.get("arguments", {})
+                
+                # Parse arguments - could be string or dict
+                if isinstance(arguments, str):
+                    try:
+                        arguments = json.loads(arguments)
+                    except json.JSONDecodeError:
+                        logger.error(f"Failed to parse arguments: {arguments}")
+                        arguments = {}
+                
+                logger.info(f"Processing function: {function_name} with args: {arguments}")
+                
+                # Call the function handler
+                result = await handler.handle_function_call(function_name, arguments, call_id)
+                
+                logger.info(f"Function {function_name} returned: {result}")
+                
+                # Format result for this tool call based on success
+                if result.get("success", False):
+                    # Successful function call - return the actual data as a single-line string
+                    response_data = {k: v for k, v in result.items() if k != "success"}
+                    # VAPI requires result to be a string, not an object
+                    # Ensure no line breaks in the JSON string (VAPI requirement)
+                    result_string = json.dumps(response_data, separators=(',', ':')) if response_data else "Success"
+                    tool_result = {
+                        "toolCallId": tool_call_id,
+                        "result": result_string
+                    }
+                else:
+                    # Failed function call - return error as single-line string
+                    error_message = result.get("error", "Function failed")
+                    # Ensure error message is a single line (remove any line breaks)
+                    error_message = error_message.replace('\n', ' ').replace('\r', ' ')
+                    tool_result = {
+                        "toolCallId": tool_call_id, 
+                        "error": error_message
+                    }
+                results.append(tool_result)
         
         # Return results in VAPI expected format
         # Always return in the results array format as per VAPI documentation
@@ -370,8 +371,66 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         
         if result.get("success"):
             logger.info(f"Post-call follow-up completed for {call_id}: {result.get('actions_taken', [])}")
+            
+            # Update unified context after successful call processing
+            await update_unified_context_for_voice_call(phone_number, {
+                "call_id": call_id,
+                "transcript": transcript,
+                "summary": summary,
+                "channel": "voice",
+                "timestamp": datetime.utcnow().isoformat(),
+                "structured_data": structured_data,
+                "outcome": "completed"
+            })
         else:
             logger.error(f"Post-call follow-up failed for {call_id}: {result.get('error')}")
         
     except Exception as e:
         logger.error(f"Failed to process end-of-call-report for {call_id}: {e}")
+
+
+async def update_unified_context_for_voice_call(phone_number: str, call_data: Dict[str, Any]):
+    """Update unified context after voice call completion"""
+    try:
+        if not phone_number:
+            logger.warning("Cannot update unified context - no phone number provided")
+            return
+            
+        from ...core.unified_context import UnifiedContextManager
+        from ...database.client_mvp import get_mvp_database
+        
+        # Find customer by phone number
+        db = await get_mvp_database()
+        customer = await db.get_customer_by_phone("plumbing", phone_number.replace("+1", ""))
+        
+        if not customer:
+            logger.warning(f"Customer not found for phone {phone_number} - cannot update unified context")
+            return
+            
+        # Initialize unified context manager
+        context_manager = UnifiedContextManager()
+        
+        # Prepare interaction data for context update
+        interaction_data = {
+            "channel": "voice",
+            "type": "call_completed",
+            "timestamp": call_data.get("timestamp"),
+            "content": call_data.get("summary", ""),
+            "metadata": {
+                "call_id": call_data.get("call_id"),
+                "transcript_length": len(call_data.get("transcript", "")),
+                "structured_data": call_data.get("structured_data", {}),
+                "outcome": call_data.get("outcome", "completed")
+            }
+        }
+        
+        # Update unified context
+        updated_context = await context_manager.update_unified_context(
+            customer.id, 
+            interaction_data
+        )
+        
+        logger.info(f"Updated unified context for customer {customer.id} after voice call {call_data.get('call_id')}")
+        
+    except Exception as e:
+        logger.error(f"Failed to update unified context for voice call: {e}")

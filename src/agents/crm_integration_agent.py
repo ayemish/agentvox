@@ -4,6 +4,7 @@ Supports GoHighLevel, ServiceTitan, Boulevard, and other CRMs through configurat
 """
 import logging
 import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from langchain_core.messages import HumanMessage
@@ -500,6 +501,11 @@ Industry-specific considerations:
         try:
             appointment = await self.crm_integration.create_appointment(appointment_data)
             logger.info(f"Created CRM appointment: {appointment.get('appointment_id')}")
+            
+            # CRITICAL: Sync appointment to database
+            if appointment.get("appointment_id") and contact.get("customer_id"):
+                await self._sync_appointment_to_database(contact["customer_id"], appointment, appointment_data)
+            
             return appointment
         except Exception as e:
             logger.error(f"Failed to create appointment: {e}")
@@ -873,6 +879,10 @@ FULL TRANSCRIPT:
             tracer.add_metadata("has_address", bool(contact_data.get_formatted_address()))
             tracer.add_metadata("response_format", response_format.value)
             
+            # CRITICAL: Sync GHL contact ID to database
+            if crm_contact_response.get("id") and customer_id:
+                await self._sync_crm_contact_to_database(customer_id, crm_contact_response)
+            
             # Clean up CRM connection
             try:
                 await self.crm_integration.close()
@@ -893,3 +903,106 @@ FULL TRANSCRIPT:
                 pass
             
             return self._update_state(state, {"contact_data": None})
+    
+    async def _sync_crm_contact_to_database(self, customer_id: str, crm_contact: Dict[str, Any]):
+        """Sync CRM contact ID to our database customer record"""
+        try:
+            from ..database.client_mvp import get_mvp_database
+            from ..database.models_mvp import CustomerUpdate
+            
+            db = await get_mvp_database()
+            
+            # First try to find customer by GHL contact ID (customer_id could be GHL ID)
+            crm_search = db.client.table("customers").select("id").eq("crm_contacts->>ghl", customer_id).execute()
+            
+            if crm_search.data:
+                # Already linked, nothing to do
+                logger.info(f"Customer already has GHL contact ID linked: {customer_id}")
+                return
+            
+            # Try to find by phone number
+            phone = crm_contact.get("phone", "").replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
+            if phone:
+                # Remove country code if present
+                if phone.startswith("+1"):
+                    phone = phone[2:]
+                elif phone.startswith("1") and len(phone) == 11:
+                    phone = phone[1:]
+                
+                customer_result = db.client.table("customers").select("*").eq("phone", phone).execute()
+                
+                if customer_result.data:
+                    customer = customer_result.data[0]
+                    current_crm_contacts = customer.get("crm_contacts", {})
+                    
+                    # Add GHL contact ID
+                    current_crm_contacts["ghl"] = crm_contact.get("id")
+                    
+                    # Update customer with CRM contact mapping
+                    update_data = CustomerUpdate(
+                        crm_contacts=current_crm_contacts,
+                        last_crm_sync=datetime.utcnow()
+                    )
+                    
+                    db.client.table("customers").update(update_data.dict(exclude_unset=True)).eq("id", customer["id"]).execute()
+                    logger.info(f"✅ Linked GHL contact {crm_contact.get('id')} to customer {customer['id']}")
+                    
+        except Exception as e:
+            logger.error(f"Failed to sync CRM contact to database: {e}")
+            # Non-critical error, don't fail the main flow
+    
+    async def _sync_appointment_to_database(self, customer_id: str, crm_appointment: Dict[str, Any], appointment_data: Dict[str, Any]):
+        """Sync CRM appointment to our database"""
+        try:
+            from ..database.client_mvp import get_mvp_database
+            from ..database.models_mvp import AppointmentCreate
+            
+            db = await get_mvp_database()
+            
+            # Find customer by UUID or CRM contact ID
+            customer = None
+            try:
+                # Try as UUID first
+                customer_result = db.client.table("customers").select("*").eq("id", customer_id).execute()
+                if customer_result.data:
+                    customer = customer_result.data[0]
+            except:
+                # If not UUID, try as CRM contact ID
+                crm_search = db.client.table("customers").select("*").eq("crm_contacts->>ghl", customer_id).execute()
+                if crm_search.data:
+                    customer = crm_search.data[0]
+            
+            if not customer:
+                logger.warning(f"Customer not found for appointment sync: {customer_id}")
+                return
+            
+            # Parse appointment times
+            from dateutil.parser import parse as parse_date
+            scheduled_at = parse_date(appointment_data["scheduled_time"])
+            end_time = parse_date(appointment_data.get("end_time", appointment_data["scheduled_time"]))
+            
+            # Create appointment record
+            appointment_create = AppointmentCreate(
+                customer_id=customer["id"],
+                external_appointment_id=crm_appointment.get("appointment_id", crm_appointment.get("id")),
+                title=f"{appointment_data.get('service_type', 'Service')} Appointment",
+                service_type=appointment_data.get("service_type", "Service"),
+                scheduled_at=scheduled_at,
+                estimated_duration_minutes=int((end_time - scheduled_at).total_seconds() / 60),
+                status="scheduled",
+                notes=appointment_data.get("notes", ""),
+                metadata={
+                    "crm_source": "ghl",
+                    "urgency": appointment_data.get("urgency", "normal"),
+                    "created_from": "voice_call",
+                    "crm_appointment_data": crm_appointment
+                }
+            )
+            
+            # Create appointment in database
+            appointment_id = await db.create_appointment(appointment_create.dict())
+            logger.info(f"✅ Synced appointment {crm_appointment.get('appointment_id')} to database: {appointment_id}")
+            
+        except Exception as e:
+            logger.error(f"Failed to sync appointment to database: {e}")
+            # Non-critical error, don't fail the main flow

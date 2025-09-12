@@ -30,8 +30,16 @@ class FastVAPIFunctionHandler:
             "update_lead_info": self.handle_update_lead_info_fast,
             "update_contact_info": self.handle_update_contact_info_fast
         }
-        # Initialize GHL integration
-        self._ghl_integration = None
+    
+    async def __aenter__(self):
+        """Context manager entry"""
+        return self
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        """Context manager exit - cleanup GHL integration"""
+        if self._ghl_integration:
+            await self._ghl_integration.close()
+            self._ghl_integration = None
     
     async def handle_function_call(self, function_name: str, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
         """Route function call to appropriate fast handler"""
