@@ -46,7 +46,11 @@ class IntegrationOrchestratorAgent:
                 tasks.append(self._send_responses(state["responses_to_send"], state["customer_id"]))
             
             # 3. Process voice call records (transcript + summary notes)
-            if state.get("channel") == "voice" and state.get("current_message", {}).get("metadata", {}).get("call_id"):
+            current_message = state.get("current_message")
+            if (state.get("channel") == "voice" and 
+                current_message and 
+                hasattr(current_message, 'metadata') and 
+                current_message.metadata.get("call_id")):
                 tasks.append(self._process_call_record(state))
             
             # 4. Update database
@@ -436,11 +440,17 @@ class IntegrationOrchestratorAgent:
             logger.info(f"📞 Processing call record for customer {state['customer_id']}")
             
             # Extract call data from state
-            message_metadata = state.get("current_message", {}).get("metadata", {})
-            call_id = message_metadata.get("call_id", "unknown")
-            summary = message_metadata.get("summary", "")
-            structured_data = message_metadata.get("structured_data", {})
-            transcript = state.get("current_message", {}).get("content", "")
+            current_message = state.get("current_message")
+            if current_message and hasattr(current_message, 'metadata'):
+                call_id = current_message.metadata.get("call_id", "unknown")
+                summary = current_message.metadata.get("summary", "")
+                structured_data = current_message.metadata.get("structured_data", {})
+                transcript = current_message.content if hasattr(current_message, 'content') else ""
+            else:
+                call_id = "unknown"
+                summary = ""
+                structured_data = {}
+                transcript = ""
             
             # Get AI analysis from the flow (if available from previous agents)
             ai_reasoning = state.get("analysis_notes", "Post-call processing completed by AI agents")
@@ -523,7 +533,10 @@ FULL TRANSCRIPT:
                 return {"success": False, "reason": "No customer profile"}
             
             # Extract call information for SMS generation
-            structured_data = state.get("current_message", {}).get("metadata", {}).get("structured_data", {})
+            current_message = state.get("current_message")
+            structured_data = {}
+            if current_message and hasattr(current_message, 'metadata'):
+                structured_data = current_message.metadata.get("structured_data", {})
             appointment_info = structured_data.get("appointment", {})
             service_request = structured_data.get("service_request", {})
             customer_name = customer_profile.first_name or "there"

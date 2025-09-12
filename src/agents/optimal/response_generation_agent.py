@@ -81,7 +81,9 @@ class ResponseGenerationAgent:
             
             # Add analysis summary for call records (especially for voice calls)
             if state.get("channel") == "voice":
-                call_analysis = f"Customer contacted for {state.get('intent_analysis', {}).get('primary_intent', 'general inquiry')}. "
+                intent_analysis = state.get("intent_analysis")
+                primary_intent = intent_analysis.primary_intent if intent_analysis else 'general inquiry'
+                call_analysis = f"Customer contacted for {primary_intent}. "
                 call_analysis += f"Response generated in {preferred_language.value}. "
                 if state.get("appointment_request"):
                     call_analysis += "Appointment-related request processed. "

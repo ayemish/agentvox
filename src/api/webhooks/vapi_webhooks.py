@@ -371,61 +371,49 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         customer_info = structured_data.get("customer", {})
         phone_number = customer_info.get("phone", "").replace(" ", "")  # Remove spaces from phone
         
-        # Use Customer Intelligence Agent to find/resolve the GHL contact ID
+        # Extract GHL contact ID from the conversation tool call results
+        # This is more reliable than using AI agents for simple extraction
         ghl_contact_id = None
-        if phone_number:
+        artifact_messages = webhook_data.get("message", {}).get("artifact", {}).get("messages", [])
+        
+        for msg in artifact_messages:
+            if msg.get("role") == "tool_call_result":
+                tool_name = msg.get("name")
+                if tool_name in ["get_contact_info", "create_lead"]:
+                    try:
+                        import json
+                        result = json.loads(msg.get("result", "{}"))
+                        
+                        # For get_contact_info - look for existing contact
+                        if tool_name == "get_contact_info" and result.get("contact", {}).get("found"):
+                            ghl_contact_id = result["contact"].get("ghl_contact_id")
+                            logger.info(f"Found existing GHL contact ID from get_contact_info: {ghl_contact_id}")
+                            break
+                        
+                        # For create_lead - look for newly created contact
+                        elif tool_name == "create_lead" and result.get("contact_id"):
+                            ghl_contact_id = result.get("contact_id")
+                            logger.info(f"Found new GHL contact ID from create_lead: {ghl_contact_id}")
+                            break
+                            
+                    except json.JSONDecodeError as e:
+                        logger.error(f"Failed to parse tool call result: {e}")
+                        continue
+        
+        # Fallback: If no GHL contact ID found, try looking up by phone using our fast handlers
+        if not ghl_contact_id and phone_number:
             try:
-                from ...agents.optimal.customer_intelligence_agent import CustomerIntelligenceAgent
-                from ...core.multilingual_state import MultilingualAgentState, MultilingualMessage, Channel, MessageDirection
-                
-                # Create a temporary state for customer lookup
-                temp_message = MultilingualMessage(
-                    content=f"Customer lookup for phone: {phone_number}",
-                    direction=MessageDirection.INBOUND,
-                    channel=Channel.VOICE,
-                    timestamp=datetime.utcnow(),
-                    metadata={
-                        "call_id": call_id,
-                        "phone_number": phone_number,
-                        "structured_data": structured_data
-                    }
-                )
-                
-                temp_state = MultilingualAgentState({
-                    'customer_id': f"temp_{call_id}",
-                    'current_message': temp_message,
-                    'channel': Channel.VOICE,
-                    'customer_profile': None,
-                    'conversation_history': [],
-                    'industry_catalog': None,
-                    'intent_analysis': None,
-                    'language_detection': None,
-                    'appointment_request': None,
-                    'contact_updates': None,
-                    'payment_operations': None,
-                    'crm_operations': [],
-                    'outbound_campaigns': [],
-                    'responses_to_send': [],
-                    'next_agent': 'customer_intelligence',
-                    'completed': False,
-                    'requires_human_escalation': False,
-                    'errors': [],
-                    'webhook_data': {"phone_number": phone_number}
-                })
-                
-                # Use Customer Intelligence Agent to resolve contact
-                customer_agent = CustomerIntelligenceAgent()
-                result_state = await customer_agent.invoke(temp_state)
-                
-                # Extract GHL contact ID from the resolved customer profile
-                if result_state.get("customer_profile") and result_state["customer_profile"].get("ghl_contact_id"):
-                    ghl_contact_id = result_state["customer_profile"]["ghl_contact_id"]
-                    logger.info(f"Customer Intelligence Agent found GHL contact ID: {ghl_contact_id}")
-                else:
-                    logger.warning(f"Customer Intelligence Agent could not resolve GHL contact ID for {phone_number}")
-                    
+                from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
+                async with FastVAPIFunctionHandler() as handler:
+                    contact_result = await handler.handle_get_contact_info_fast(
+                        {"phone": phone_number}, 
+                        call_id
+                    )
+                    if contact_result.get("success") and contact_result.get("contact", {}).get("found"):
+                        ghl_contact_id = contact_result["contact"].get("ghl_contact_id")
+                        logger.info(f"Fallback: Found GHL contact ID via fast handler: {ghl_contact_id}")
             except Exception as e:
-                logger.error(f"Failed to use Customer Intelligence Agent for contact lookup: {e}")
+                logger.error(f"Fallback contact lookup failed: {e}")
         
         logger.info(f"End-of-call report - Call ID: {call_id}, Phone: {phone_number}, GHL ID: {ghl_contact_id}")
         logger.info(f"Transcript length: {len(transcript)} chars, Summary: {summary[:100]}...")
