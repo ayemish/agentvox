@@ -3,7 +3,7 @@ Communication Agent - Handles multi-channel communication including SMS, email, 
 """
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import aiohttp
 from langchain_core.messages import HumanMessage
