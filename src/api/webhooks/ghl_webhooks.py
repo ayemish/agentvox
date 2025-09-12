@@ -130,31 +130,49 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
 
 
 async def process_ghl_message(state: Dict[str, Any]):
-    """Process GHL message through AI agents (background task)"""
+    """Process GHL message through optimal AI agents (background task)"""
     try:
         logger.info(f"Processing GHL message for customer {state['customer_id']}")
         
-        # Import agents
-        from ...agents.master_orchestrator import MasterOrchestrator
-        from ...agents.communication_agent import CommunicationAgent
+        # Import optimal flow
+        from ...core.optimal_langraph_flow import get_optimal_langraph_flow
+        from ...core.multilingual_state import MultilingualSystemState
         
-        # Initialize master orchestrator
-        orchestrator = MasterOrchestrator()
+        # Create initial state for optimal flow
+        initial_state = MultilingualSystemState(
+            message_type="incoming_message",
+            channel=state.get("channel", "sms"),
+            customer_phone=state.get("phone_number", ""),
+            message_content=state.get("current_message", ""),
+            industry_key="plumbing",  # Should be determined from context
+            client_id="tennessee_standard",  # Should be determined from location
+            metadata={
+                "ghl_contact_id": state["customer_id"],
+                "customer_data": state.get("customer_data", {}),
+                "webhook_data": state.get("webhook_data", {}),
+                "channel_metadata": state.get("channel_metadata", {}),
+                "location_id": state.get("location_id", "")
+            }
+        )
         
-        # Process through agent pipeline
-        result = await orchestrator.process(state)
+        # Process through optimal flow
+        flow = get_optimal_langraph_flow()
+        result = await flow.ainvoke({"state": initial_state})
         
-        # Get AI response (Communication Agent already sent the response during orchestrator.process)
-        ai_response = result.get("response", {}).get("content", "")
-        delivery_results = result.get("delivery_results", {})
+        # Extract final state
+        final_state = result.get("state", initial_state)
         
-        # Check if response was sent successfully by Communication Agent
-        response_success = bool(ai_response and delivery_results)
-        logger.info(f"GHL response handled by Communication Agent: {response_success}")
+        # Check if response was sent successfully
+        response_success = final_state.external_api_results.get("message_sent", False)
+        logger.info(f"GHL response handled by optimal agents: {response_success}")
         
         # Store conversation in Supabase (async) 
-        response_result = {"success": response_success, "message_id": None}
-        await store_conversation_async(state, result, response_result)
+        response_result = {"success": response_success, "message_id": final_state.external_api_results.get("message_id")}
+        await store_conversation_async(state, {
+            "response": {"content": final_state.final_response},
+            "contact_data": final_state.customer_profile,
+            "database_customer_id": final_state.customer_profile.database_id if final_state.customer_profile else None
+        }, response_result)
         
     except Exception as e:
         logger.error(f"Background GHL message processing failed: {e}")

@@ -27,7 +27,7 @@ async def send_test_sms_webhook():
         "postal_code": "22066",
         "message": {
             "type": 2,
-            "body": "Please update my address to 1234 Main Street, Arlington, VA 22201"  # New address
+            "body": "Please update my address to 5678 Oak Avenue, Fairfax, VA 22030"  # New address for second test
         },
         "customData": {
             "messageType": "TYPE_SMS"

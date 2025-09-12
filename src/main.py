@@ -670,67 +670,75 @@ async def test_ghl_calendar_functionality():
 async def test_ghl_messaging():
     """Test GHL multi-channel messaging capabilities"""
     try:
-        from .agents.communication_agent import CommunicationAgent
+        # OLD SYSTEM - Replaced by optimal agents
+        # from .agents.communication_agent import CommunicationAgent
+        # comm_agent = CommunicationAgent("plumbing", "tennessee_standard")
         
-        # Initialize communication agent with GHL
-        comm_agent = CommunicationAgent("plumbing", "tennessee_standard")
+        # Use direct GHL integration for testing
+        from .integrations.ghl_integration import GHLIntegration
+        from .core.crm_config import get_crm_config
+        
+        ghl_config = get_crm_config("ghl")
+        if not ghl_config:
+            raise HTTPException(status_code=500, detail="GHL configuration not found")
+            
+        ghl = GHLIntegration(ghl_config)
         
         # Test contact ID (you can replace with a real one)
         test_contact_id = "test_contact_123"
         
         results = {
-            "ghl_integration_status": "✅ Connected" if comm_agent.messaging_enabled else "❌ Not configured",
+            "ghl_integration_status": "❌ Not tested",
             "available_channels": [],
             "test_results": {}
         }
         
-        if comm_agent.messaging_enabled:
-            # Test authentication
-            try:
-                auth_success = await comm_agent.crm_integration.authenticate()
-                results["authentication"] = "✅ Success" if auth_success else "❌ Failed"
+        # Test authentication
+        try:
+            auth_success = await ghl.authenticate()
+            results["authentication"] = "✅ Success" if auth_success else "❌ Failed"
+            results["ghl_integration_status"] = "✅ Connected" if auth_success else "❌ Not connected"
+            
+            if auth_success:
+                # List available messaging methods
+                results["available_channels"] = [
+                    "✅ SMS - send_sms()",
+                    "✅ Email - send_email() (with threading)",
+                    "✅ Website Chat - send_webchat_message()",
+                    "✅ Facebook - send_facebook_message()",
+                    "✅ Instagram - send_instagram_message()",
+                    "✅ Multi-Channel - send_message() (auto-detect)",
+                    "✅ Webhook Response - respond_to_webhook_message()"
+                ]
                 
-                if auth_success:
-                    # List available messaging methods
-                    results["available_channels"] = [
-                        "✅ SMS - send_sms()",
-                        "✅ Email - send_email() (with threading)",
-                        "✅ Website Chat - send_webchat_message()",
-                        "✅ Facebook - send_facebook_message()",
-                        "✅ Instagram - send_instagram_message()",
-                        "✅ Multi-Channel - send_message() (auto-detect)",
-                        "✅ Webhook Response - respond_to_webhook_message()"
-                    ]
-                    
-                    # Test channel detection
-                    sample_webhook_data = {
-                        "type": "SMS",
-                        "contactId": test_contact_id,
-                        "body": "Test message"
-                    }
-                    
-                    detected_channel = comm_agent.crm_integration.detect_message_channel(sample_webhook_data)
-                    results["test_results"]["channel_detection"] = f"✅ SMS webhook → {detected_channel}"
-                    
-                    # Test conversation history (won't work with fake contact)
-                    try:
-                        history = await comm_agent.crm_integration.get_conversation_history(test_contact_id, limit=5)
-                        results["test_results"]["conversation_history"] = f"✅ Retrieved {len(history)} messages"
-                    except Exception as e:
-                        results["test_results"]["conversation_history"] = f"⚠️ Test contact: {str(e)}"
-                    
-                    await comm_agent.crm_integration.close()
+                # Test channel detection
+                sample_webhook_data = {
+                    "type": "SMS",
+                    "contactId": test_contact_id,
+                    "body": "Test message"
+                }
                 
-            except Exception as e:
-                results["authentication"] = f"❌ Error: {str(e)}"
-        else:
+                detected_channel = ghl.detect_message_channel(sample_webhook_data)
+                results["test_results"]["channel_detection"] = f"✅ SMS webhook → {detected_channel}"
+                
+                # Test conversation history (won't work with fake contact)
+                try:
+                    history = await ghl.get_conversation_history(test_contact_id, limit=5)
+                    results["test_results"]["conversation_history"] = f"✅ Retrieved {len(history)} messages"
+                except Exception as e:
+                    results["test_results"]["conversation_history"] = f"⚠️ Test contact: {str(e)}"
+                
+                await ghl.close()
+            
+        except Exception as e:
+            results["authentication"] = f"❌ Error: {str(e)}"
             results["error"] = "GHL integration not configured"
         
         return {
             "status": "success",
             "message": "GHL messaging test completed",
             "results": results,
-            "multi_channel_ready": comm_agent.messaging_enabled,
+            "multi_channel_ready": auth_success,
             "instructions": {
                 "sms": "Customer texts → AI responds via SMS",
                 "email": "Customer emails → AI responds via email (same thread)",

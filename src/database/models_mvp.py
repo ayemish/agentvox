@@ -79,6 +79,11 @@ class CustomerBase(BaseModel):
     first_name: Optional[str] = Field(None, max_length=100, description="First name")
     last_name: Optional[str] = Field(None, max_length=100, description="Last name")
     
+    # Multilingual support
+    preferred_language: str = Field("en", max_length=5, description="ISO 639-1 language code")
+    detected_languages: List[str] = Field(default_factory=list, description="Languages detected in conversations")
+    cultural_context: Optional[Dict[str, Any]] = Field(None, description="Cultural preferences and context")
+    
     # Multi-CRM support
     primary_crm_type: str = Field("ghl", max_length=50, description="Primary CRM system")
     crm_contacts: Dict[str, str] = Field(default_factory=dict, description="CRM contact IDs")
@@ -138,9 +143,15 @@ class ConversationBase(BaseModel):
     channel: str = Field(..., max_length=50, description="Communication channel")
     external_conversation_id: Optional[str] = Field(None, max_length=255, description="External system ID")
     
+    # Multilingual support
+    conversation_language: str = Field("en", max_length=5, description="Primary language for this conversation")
+    language_confidence: float = Field(1.0, ge=0.0, le=1.0, description="Language detection confidence")
+    cultural_adaptations: List[str] = Field(default_factory=list, description="Cultural adaptations applied")
+    
     # AI agent state management
     current_phase: Optional[str] = Field(None, max_length=50, description="Current conversation phase")
     current_agent: Optional[str] = Field(None, max_length=50, description="Current processing agent")
+    agent_flow_path: List[str] = Field(default_factory=list, description="Agents that processed this conversation")
     
     # Urgency handling
     urgency_level: str = Field("standard", max_length=20, description="Urgency level")
@@ -212,12 +223,19 @@ class MessageBase(BaseModel):
     content: str = Field(..., description="Message content")
     content_type: str = Field("text", max_length=50, description="Content type")
     
+    # Multilingual support
+    language: str = Field("en", max_length=5, description="Message language")
+    original_content: Optional[str] = Field(None, description="Original content if translated")
+    translation_confidence: Optional[float] = Field(None, ge=0.0, le=1.0, description="Translation confidence")
+    
     # Channel-specific metadata
     channel_metadata: Dict[str, Any] = Field(default_factory=dict, description="Channel-specific data")
     
     # AI processing
     processed_by_agent: Optional[str] = Field(None, max_length=50, description="Processing agent")
     ai_confidence: Optional[float] = Field(None, ge=0.0, le=1.0, description="AI confidence score")
+    intent_detected: Optional[str] = Field(None, max_length=100, description="Detected customer intent")
+    sentiment_score: Optional[float] = Field(None, ge=-1.0, le=1.0, description="Sentiment analysis score")
     
     # Integration
     external_message_id: Optional[str] = Field(None, max_length=255, description="External message ID")
@@ -403,6 +421,9 @@ class CustomerUpdate(BaseModel):
     email: Optional[str] = Field(None, max_length=255)
     first_name: Optional[str] = Field(None, max_length=100)
     last_name: Optional[str] = Field(None, max_length=100)
+    preferred_language: Optional[str] = Field(None, max_length=5)
+    detected_languages: Optional[List[str]] = None
+    cultural_context: Optional[Dict[str, Any]] = None
     primary_crm_type: Optional[str] = Field(None, max_length=50)
     crm_contacts: Optional[Dict[str, str]] = None
     lifecycle_stage: Optional[str] = Field(None, max_length=50)
@@ -421,8 +442,12 @@ class ConversationUpdate(BaseModel):
     session_id: Optional[UUID] = None
     channel: Optional[str] = Field(None, max_length=50)
     external_conversation_id: Optional[str] = Field(None, max_length=255)
+    conversation_language: Optional[str] = Field(None, max_length=5)
+    language_confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    cultural_adaptations: Optional[List[str]] = None
     current_phase: Optional[str] = Field(None, max_length=50)
     current_agent: Optional[str] = Field(None, max_length=50)
+    agent_flow_path: Optional[List[str]] = None
     urgency_level: Optional[str] = Field(None, max_length=20)
     urgency_detected_at: Optional[datetime] = None
     urgency_keywords_matched: Optional[List[str]] = None

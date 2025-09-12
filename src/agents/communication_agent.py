@@ -1203,7 +1203,7 @@ If you need immediate assistance, please call us directly.
             return {}
     
     async def _ai_parse_address_update(self, message: str, current_contact) -> Dict[str, Any]:
-        """Use AI to intelligently parse address update requests with context"""
+        """Use structured AI to intelligently parse address update requests"""
         try:
             # Build context about current address
             current_address_info = "No current address on file"

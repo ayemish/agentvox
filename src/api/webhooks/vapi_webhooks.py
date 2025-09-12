@@ -290,31 +290,40 @@ async def auto_lookup_caller_info(call_id: str, phone_number: str, webhook_data:
 
 
 async def process_completed_call(call_id: str, transcript: str, summary: str, webhook_data: Dict[str, Any]):
-    """Process completed call - route through AI agent team for processing"""
+    """Process completed call - route through optimal AI agent team for processing"""
     try:
-        from ...agents.master_orchestrator import MasterOrchestrator
+        from ...core.optimal_langraph_flow import get_optimal_langraph_flow
+        from ...core.multilingual_state import MultilingualSystemState
         from ...database.client_mvp import get_mvp_database
         
         db = await get_mvp_database()
         
-        # Prepare state for AI agent processing
-        state = {
-            "call_id": call_id,
-            "transcript": transcript,
-            "summary": summary,
-            "duration": webhook_data.get("call", {}).get("duration", 0),
-            "outcome": webhook_data.get("call", {}).get("outcome", "completed"),
-            "raw_webhook_data": webhook_data,
-            "source": "vapi_call_ended",
-            "industry_key": "plumbing",  # Should be determined from call context
-            "channel": "voice"
-        }
+        # Extract phone number from webhook data
+        phone_number = webhook_data.get("call", {}).get("customer", {}).get("number", "")
         
-        # Route through Master Orchestrator for AI agent processing
-        orchestrator = MasterOrchestrator()
-        result = await orchestrator.process(state)
+        # Create initial state for optimal flow
+        initial_state = MultilingualSystemState(
+            message_type="voice_call_ended",
+            channel="voice",
+            customer_phone=phone_number,
+            message_content=transcript,
+            industry_key="plumbing",  # Should be determined from call context
+            metadata={
+                "call_id": call_id,
+                "transcript": transcript,
+                "summary": summary,
+                "duration": webhook_data.get("call", {}).get("duration", 0),
+                "outcome": webhook_data.get("call", {}).get("outcome", "completed"),
+                "raw_webhook_data": webhook_data,
+                "source": "vapi_call_ended"
+            }
+        )
         
-        logger.info(f"Processed completed call through AI agents: {call_id}")
+        # Get optimal flow and process
+        flow = get_optimal_langraph_flow()
+        result = await flow.ainvoke({"state": initial_state})
+        
+        logger.info(f"Processed completed call through optimal AI agents: {call_id}")
         
     except Exception as e:
         logger.error(f"Failed to process completed call {call_id}: {e}")
@@ -345,29 +354,32 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         logger.info(f"End-of-call report - Call ID: {call_id}, Phone: {phone_number}")
         logger.info(f"Transcript length: {len(transcript)} chars, Summary: {summary[:100]}...")
         
-        # Route to CRM Integration Agent for post-call processing
-        from ...agents.crm_integration_agent import CRMIntegrationAgent
+        # Route through optimal flow for post-call processing
+        from ...core.optimal_langraph_flow import get_optimal_langraph_flow
+        from ...core.multilingual_state import MultilingualSystemState
         
-        # Create CRM integration agent for Tennessee Standard
-        crm_agent = CRMIntegrationAgent("plumbing", "tennessee_standard")
+        # Create initial state for optimal flow
+        initial_state = MultilingualSystemState(
+            message_type="voice_call_ended",
+            channel="voice",
+            customer_phone=phone_number,
+            message_content=transcript,
+            industry_key="plumbing",
+            client_id="tennessee_standard",
+            metadata={
+                "call_id": call_id,
+                "transcript": transcript,
+                "summary": summary,
+                "customer_data": customer_info,
+                "structured_data": structured_data,
+                "raw_webhook_data": webhook_data,
+                "source": "vapi_call_ended"
+            }
+        )
         
-        # Prepare state for post-call processing
-        state = {
-            "call_id": call_id,
-            "transcript": transcript,
-            "summary": summary,
-            "phone_number": phone_number,
-            "customer_data": customer_info,
-            "structured_data": structured_data,
-            "raw_webhook_data": webhook_data,
-            "source": "vapi_call_ended",
-            "channel": "voice",
-            "industry_key": "plumbing",
-            "client_id": "tennessee_standard"
-        }
-        
-        # Process post-call follow-up through CRM agent
-        result = await crm_agent.handle_post_call_followup(state)
+        # Process through optimal flow
+        flow = get_optimal_langraph_flow()
+        result = await flow.ainvoke({"state": initial_state})
         
         if result.get("success"):
             logger.info(f"Post-call follow-up completed for {call_id}: {result.get('actions_taken', [])}")
