@@ -120,7 +120,13 @@ class LLMFactory:
     def _create_openrouter_llm(self, params: Dict[str, Any]) -> BaseChatModel:
         """Create OpenRouter-based LLM"""
         if not self.settings.openrouter_api_key:
-            raise ValueError("OPENROUTER_API_KEY not configured")
+            logger.error("OPENROUTER_API_KEY not configured - check Railway environment variables")
+            # Fallback to OpenAI if available
+            if self.settings.openai_api_key:
+                logger.warning("Falling back to direct OpenAI")
+                return self._create_openai_llm(params)
+            else:
+                raise ValueError("Neither OPENROUTER_API_KEY nor OPENAI_API_KEY configured. Please set environment variables in Railway dashboard.")
         
         # Use ChatOpenAI with OpenRouter base URL
         return ChatOpenAI(

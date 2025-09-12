@@ -30,8 +30,15 @@ async def test_ghl_endpoint():
 async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks):
     """Handle incoming GHL webhooks for all channels"""
     try:
-        # Get raw webhook data
-        webhook_data = await request.json()
+        # Get raw webhook data with better error handling
+        try:
+            webhook_data = await request.json()
+        except Exception as json_error:
+            logger.error(f"Failed to parse JSON webhook: {json_error}")
+            # Try to get raw body for debugging
+            raw_body = await request.body()
+            logger.error(f"Raw webhook body (first 200 chars): {raw_body[:200]}")
+            return {"status": "error", "message": "Invalid JSON format", "error": str(json_error)}
         
         # Debug: Log the full webhook data structure  
         logger.info(f"🔍 GHL WEBHOOK DEBUG: Full data received: {webhook_data}")

@@ -207,6 +207,7 @@ class IntegrationOrchestratorAgent:
     async def _send_sms(self, response: MultilingualResponse, customer_id: str) -> bool:
         """Send SMS via Twilio integration"""
         try:
+            # Use the imported get_settings function
             settings = get_settings()
             twilio_client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
             
@@ -252,19 +253,39 @@ class IntegrationOrchestratorAgent:
             
             # Create or find conversation with multilingual support
             detected_language = state.get("language_detection")
-            conversation_data = ConversationCreate(
-                customer_id=customer_id,
-                channel=state["channel"],
-                conversation_language=detected_language.detected_language.value if detected_language else "en",
-                language_confidence=detected_language.confidence if detected_language else 1.0,
-                agent_flow_path=["language_intelligence", "customer_intelligence", "response_generation", "integration_orchestrator"],
-                cultural_adaptations=detected_language.cultural_markers if detected_language else [],
-                context={
-                    "crm_operations": len(state.get("crm_operations", [])),
-                    "errors": state.get("errors", []),
-                    "optimal_system_version": "v1.0"
-                }
-            )
+            agent_flow = ["language_intelligence", "customer_intelligence", "response_generation", "integration_orchestrator"]
+            
+            # Try with new multilingual columns, fall back to context if columns don't exist
+            try:
+                conversation_data = ConversationCreate(
+                    customer_id=customer_id,
+                    channel=state["channel"],
+                    conversation_language=detected_language.detected_language.value if detected_language else "en",
+                    language_confidence=detected_language.confidence if detected_language else 1.0,
+                    agent_flow_path=agent_flow,
+                    cultural_adaptations=detected_language.cultural_markers if detected_language else [],
+                    context={
+                        "crm_operations": len(state.get("crm_operations", [])),
+                        "errors": state.get("errors", []),
+                        "optimal_system_version": "v1.0"
+                    }
+                )
+            except Exception as schema_error:
+                # Fallback to basic schema if multilingual columns don't exist
+                logger.warning(f"Using fallback schema due to: {schema_error}")
+                conversation_data = ConversationCreate(
+                    customer_id=customer_id,
+                    channel=state["channel"],
+                    context={
+                        "conversation_language": detected_language.detected_language.value if detected_language else "en",
+                        "language_confidence": detected_language.confidence if detected_language else 1.0,
+                        "agent_flow_path": agent_flow,
+                        "cultural_adaptations": detected_language.cultural_markers if detected_language else [],
+                        "crm_operations": len(state.get("crm_operations", [])),
+                        "errors": state.get("errors", []),
+                        "optimal_system_version": "v1.0"
+                    }
+                )
             
             # Find existing conversation or create new one
             existing_conv = await db.get_conversation_by_customer_channel(customer_id, state["channel"])
@@ -274,23 +295,46 @@ class IntegrationOrchestratorAgent:
                 new_conv = await db.create_conversation(conversation_data)
                 conversation_id = new_conv.id
             
-            # Save customer message with multilingual data
+            # Save customer message with multilingual data (with fallback)
             intent_analysis = state.get("intent_analysis")
-            customer_message = MessageCreate(
-                conversation_id=conversation_id,
-                direction="inbound",
-                sender_type="customer",
-                content=state["current_message"].content if hasattr(state["current_message"], 'content') else str(state["current_message"]),
-                language=detected_language.detected_language.value if detected_language else "en",
-                intent_detected=intent_analysis.primary_intent.value if intent_analysis else None,
-                sentiment_score=getattr(intent_analysis, 'sentiment_score', None) if intent_analysis else None,
-                processed_by_agent="language_intelligence",
-                channel_metadata={
-                    "processed_by_optimal_agents": True,
-                    "urgency_level": intent_analysis.urgency_level.value if intent_analysis else "standard",
-                    "confidence": intent_analysis.confidence if intent_analysis else 1.0
-                }
-            )
+            message_content = state["current_message"].content if hasattr(state["current_message"], 'content') else str(state["current_message"])
+            
+            try:
+                # Try with new multilingual columns
+                customer_message = MessageCreate(
+                    conversation_id=conversation_id,
+                    direction="inbound",
+                    sender_type="customer",
+                    content=message_content,
+                    language=detected_language.detected_language.value if detected_language else "en",
+                    intent_detected=intent_analysis.primary_intent.value if intent_analysis else None,
+                    sentiment_score=getattr(intent_analysis, 'sentiment_score', None) if intent_analysis else None,
+                    processed_by_agent="language_intelligence",
+                    channel_metadata={
+                        "processed_by_optimal_agents": True,
+                        "urgency_level": intent_analysis.urgency_level.value if intent_analysis else "standard",
+                        "confidence": intent_analysis.confidence if intent_analysis else 1.0
+                    }
+                )
+            except Exception as msg_schema_error:
+                # Fallback to basic schema
+                logger.warning(f"Using fallback message schema due to: {msg_schema_error}")
+                customer_message = MessageCreate(
+                    conversation_id=conversation_id,
+                    direction="inbound",
+                    sender_type="customer",
+                    content=message_content,
+                    processed_by_agent="language_intelligence",
+                    channel_metadata={
+                        "processed_by_optimal_agents": True,
+                        "language": detected_language.detected_language.value if detected_language else "en",
+                        "intent_detected": intent_analysis.primary_intent.value if intent_analysis else None,
+                        "sentiment_score": getattr(intent_analysis, 'sentiment_score', None) if intent_analysis else None,
+                        "urgency_level": intent_analysis.urgency_level.value if intent_analysis else "standard",
+                        "confidence": intent_analysis.confidence if intent_analysis else 1.0
+                    }
+                )
+            
             await db.create_message(customer_message)
             
             # Save AI responses with language info
