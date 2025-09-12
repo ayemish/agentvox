@@ -1,0 +1,207 @@
+# Tennessee Standard - CRM Tagging Configuration
+# Controls when and how the system modifies GHL contacts with tags and sources
+
+# Master switch - disable all automatic tagging
+auto_tagging_enabled: false
+
+# Global tagging settings
+global_settings:
+  # Prefix for all AI-generated tags
+  tag_prefix: "ai_"
+  
+  # Maximum number of tags to add per interaction
+  max_tags_per_action: 3
+  
+  # Whether to preserve existing tags when updating
+  preserve_existing_tags: true
+  
+  # Whether to preserve existing source when updating  
+  preserve_existing_source: true
+
+# Contact creation tagging
+contact_creation:
+  enabled: false
+  
+  # Tags to add when creating new contacts
+  default_tags:
+    - "new_lead"
+    
+  # Tags based on channel
+  channel_tags:
+    voice: "voice_lead"
+    sms: "sms_lead"  
+    email: "email_lead"
+    chat: "chat_lead"
+    
+  # Source field value
+  source_template: "ai_agent_{channel}"
+  
+  # Industry-specific tags
+  industry_tags:
+    enabled: false
+    tags:
+      - "plumbing"
+      
+  # Urgency-based tags  
+  urgency_tags:
+    enabled: false
+    tags:
+      high: "urgent"
+      critical: "emergency"
+      normal: null
+
+# Post-call follow-up tagging
+post_call_followup:
+  enabled: false
+  
+  # Add date-stamped follow-up tags
+  add_followup_tags: false
+  followup_tag_template: "ai_followup_{date}"
+  
+  # Update source after follow-up
+  update_source: false
+  source_template: "ai_followup_{date}"
+  
+  # Tags based on call outcome
+  outcome_tags:
+    enabled: false
+    tags:
+      appointment_booked: "apt_booked"
+      callback_requested: "callback" 
+      quote_provided: "quote_sent"
+      no_interest: "not_interested"
+
+# VAPI function call tagging
+vapi_functions:
+  enabled: false
+  
+  # Create contact function
+  create_contact:
+    enabled: false
+    tags:
+      - "vapi_created"
+      - "voice_call"
+      
+  # Update contact function  
+  update_contact:
+    enabled: false
+    add_update_tags: false
+    update_tag_template: "updated_{date}"
+    
+  # Lead creation function
+  create_lead:
+    enabled: false
+    tags:
+      - "vapi_lead"
+      
+# Contact update tagging
+contact_updates:
+  enabled: false
+  
+  # Add tags when contact info is updated
+  info_update_tags:
+    enabled: false
+    tags:
+      - "info_updated"
+      
+  # Add tags when notes are added
+  notes_update_tags:
+    enabled: false  
+    tags:
+      - "notes_added"
+      
+  # Add tags when custom fields are updated
+  custom_field_tags:
+    enabled: false
+    tags:
+      - "custom_updated"
+
+# Conditional tagging rules
+conditional_rules:
+  enabled: false
+  
+  # Rules based on customer behavior
+  rules:
+    # Tag high-value leads
+    - name: "high_value_prospect"
+      conditions:
+        - field: "service_interest"
+          operator: "contains" 
+          value: "water_heater"
+        - field: "urgency"
+          operator: "equals"
+          value: "high"
+      tags:
+        - "high_value"
+        - "priority_lead"
+      source: "ai_qualified_lead"
+      
+    # Tag emergency calls  
+    - name: "emergency_service"
+      conditions:
+        - field: "keywords"
+          operator: "contains_any"
+          values: ["emergency", "flooding", "burst", "leak"]
+      tags:
+        - "emergency"
+        - "immediate_response"
+      source: "emergency_call"
+      
+    # Tag repeat customers
+    - name: "returning_customer"
+      conditions:
+        - field: "existing_customer"
+          operator: "equals"
+          value: true
+      tags:
+        - "returning_customer"
+        - "loyalty"
+
+# Client-specific custom tags
+custom_tags:
+  # Tennessee Standard specific tags
+  business_tags:
+    - "tn_standard_client"
+    - "knoxville_area"
+    
+  # Service-specific tags
+  service_tags:
+    drain_cleaning: "drain_service"
+    water_heater: "water_heater_lead"
+    emergency: "emergency_plumbing"
+    leak_repair: "leak_service"
+    
+  # Quality tags
+  quality_indicators:
+    qualified_lead: "qualified"
+    hot_lead: "hot_prospect"
+    cold_lead: "nurture_needed"
+
+# Webhook-specific tagging
+webhooks:
+  # GHL webhook processing
+  ghl_webhooks:
+    enabled: false
+    
+    # Tag inbound messages
+    inbound_message_tags:
+      enabled: false
+      tags:
+        - "inbound_message"
+        
+    # Tag conversation updates
+    conversation_tags:
+      enabled: false
+      tags:
+        - "conversation_active"
+
+# Debugging and monitoring
+debug:
+  # Log all tagging operations
+  log_tagging_operations: true
+  
+  # Include original tags in logs for comparison
+  log_tag_changes: true
+  
+  # Send tagging operation summaries
+  send_tagging_reports: false

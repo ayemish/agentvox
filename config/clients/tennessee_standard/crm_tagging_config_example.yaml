@@ -1,0 +1,114 @@
+# EXAMPLE: Tennessee Standard - CRM Tagging Configuration
+# This shows how to selectively enable tagging for specific operations
+
+# Master switch - enable selective tagging
+auto_tagging_enabled: true
+
+# Global tagging settings
+global_settings:
+  # Custom prefix for your tags
+  tag_prefix: "tn_"
+  
+  # Maximum number of tags to add per interaction
+  max_tags_per_action: 2
+  
+  # Always preserve existing tags/source
+  preserve_existing_tags: true
+  preserve_existing_source: true
+
+# EXAMPLE: Only tag emergency calls and high-value leads
+contact_creation:
+  enabled: true
+  
+  # Only add tags for urgent situations
+  default_tags: []
+    
+  # Add channel tags for tracking
+  channel_tags:
+    voice: "voice_call"
+    
+  # Custom source for voice calls
+  source_template: "voice_agent"
+  
+  # Only tag urgent calls
+  urgency_tags:
+    enabled: true
+    tags:
+      high: "urgent_call"
+      critical: "emergency"
+      normal: null  # No tag for normal calls
+
+# EXAMPLE: Disable post-call tagging entirely
+post_call_followup:
+  enabled: false
+
+# EXAMPLE: Only tag specific VAPI functions
+vapi_functions:
+  enabled: true
+  
+  # Tag when leads are created through VAPI
+  create_lead:
+    enabled: true
+    tags:
+      - "vapi_lead"
+      
+  # Don't tag regular contact creation
+  create_contact:
+    enabled: false
+
+# EXAMPLE: Track when contact info is updated
+contact_updates:
+  enabled: true
+  
+  # Tag when important info is updated
+  info_update_tags:
+    enabled: true
+    tags:
+      - "info_updated"
+
+# EXAMPLE: Smart conditional tagging rules
+conditional_rules:
+  enabled: true
+  
+  rules:
+    # Tag water heater leads as high value
+    - name: "high_value_water_heater"
+      conditions:
+        - field: "service_interest"
+          operator: "contains"
+          value: "water_heater"
+      tags:
+        - "high_value"
+        - "water_heater_lead"
+      
+    # Tag true emergencies only
+    - name: "real_emergency"
+      conditions:
+        - field: "keywords"
+          operator: "contains_any"
+          values: ["flooding", "burst pipe", "no water"]
+        - field: "urgency"
+          operator: "equals" 
+          value: "critical"
+      tags:
+        - "emergency"
+        - "immediate_response"
+      source: "emergency_hotline"
+
+# Your custom business tags
+custom_tags:
+  business_tags:
+    - "tn_standard"
+    
+  service_tags:
+    water_heater: "water_heater_lead"
+    emergency: "emergency_service"
+    
+  quality_indicators:
+    hot_lead: "hot_prospect"
+
+# Full debugging enabled
+debug:
+  log_tagging_operations: true
+  log_tag_changes: true
+  send_tagging_reports: false

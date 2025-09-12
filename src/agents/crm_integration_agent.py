@@ -14,6 +14,7 @@ from ..core.config import get_settings
 from ..core.crm_config import get_crm_for_industry_client, CRMIntegrationFactory, CRMIntegration
 from ..core.langsmith_config import LangSmithTracer, trace_agent_method
 from ..core.ai_reasoning import ResponseFormat
+from ..core.crm_tagging_config import get_crm_tagging_config
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ class CRMIntegrationAgent(BaseAgent):
         self.client_id = client_id
         self.crm_config = get_crm_for_industry_client(industry, client_id)
         self.crm_integration: Optional[CRMIntegration] = None
+        self.tagging_config = get_crm_tagging_config(client_id, industry)
         
         if self.crm_config:
             try:
@@ -245,9 +247,9 @@ Industry-specific considerations:
         
         customer_data = state.get("customer_data", {})
         
-        # Build contact data with industry-specific tags
-        industry_config = self.crm_config.get_industry_config(self.industry)
-        default_tags = industry_config.get("default_tags", [])
+        # Build contact data with configurable tagging
+        channel = state.get("channel", "voice")
+        urgency = state.get("urgency", "normal")
         
         contact_data = {
             "phone_number": state.get("phone_number"),
@@ -255,23 +257,33 @@ Industry-specific considerations:
             "last_name": customer_data.get("last_name", ""),
             "email": customer_data.get("email", ""),
             "industry": self.industry,
-            "lead_source": state.get("channel", "voice"),
-            "urgency_level": state.get("urgency", "normal"),
+            "urgency_level": urgency,
             "service_category": state.get("intent", "general"),
             "qualification_status": "new",
             "lead_score": 50,  # Default score
             "communication_preferences": {
-                "channel": state.get("channel", "voice"),
+                "channel": channel,
                 "preferred_time": "business_hours"
             },
             "conversation_context": {
                 "first_contact_date": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "initial_intent": state.get("intent", "unknown"),
-                "channel": state.get("channel", "voice")
+                "channel": channel
             },
-            "ai_agent_notes": f"Initial contact via {state.get('channel')} for {state.get('intent', 'general inquiry')}",
-            "tags": default_tags + ["ai-agent", f"channel-{state.get('channel', 'voice')}"]
+            "ai_agent_notes": f"Initial contact via {channel} for {state.get('intent', 'general inquiry')}"
         }
+        
+        # Add configurable tags and source
+        config_tags = self.tagging_config.get_contact_creation_tags(channel, urgency)
+        if config_tags:
+            contact_data["tags"] = config_tags
+            
+        config_source = self.tagging_config.get_contact_creation_source(channel)
+        if config_source:
+            contact_data["lead_source"] = config_source
+        elif not self.tagging_config.should_preserve_existing_source():
+            # Only set default if not preserving existing
+            contact_data["lead_source"] = channel
         
         try:
             contact = await self.crm_integration.create_contact(contact_data)
@@ -682,14 +694,38 @@ Industry-specific considerations:
                 message=message
             )
             
-            # Update contact notes with standard fields only
-            await self.crm_integration.update_contact(
-                contact["customer_id"],
-                {
-                    "tags": contact.get("tags", []) + [f"ai_followup_{time.strftime('%Y%m%d')}"],
-                    "source": f"ai_followup_{time.strftime('%Y-%m-%d')}"
-                }
-            )
+            # Update contact with configurable post-call tagging
+            update_data = {}
+            
+            # Add configurable follow-up tags
+            followup_tags = self.tagging_config.get_post_call_followup_tags("completed")
+            if followup_tags:
+                if self.tagging_config.should_preserve_existing_tags():
+                    existing_tags = contact.get("tags", [])
+                    update_data["tags"] = existing_tags + followup_tags
+                else:
+                    update_data["tags"] = followup_tags
+            
+            # Add configurable follow-up source
+            followup_source = self.tagging_config.get_post_call_followup_source()
+            if followup_source:
+                update_data["source"] = followup_source
+            
+            # Only update if we have something to change
+            if update_data:
+                await self.crm_integration.update_contact(contact["customer_id"], update_data)
+                
+                # Log the tagging operation
+                original_tags = contact.get("tags", [])
+                new_tags = update_data.get("tags", original_tags)
+                self.tagging_config.log_tagging_operation(
+                    "post_call_followup", 
+                    contact["customer_id"],
+                    original_tags, 
+                    new_tags,
+                    contact.get("source", ""),
+                    update_data.get("source", contact.get("source", ""))
+                )
             
             logger.info(f"Sent AI-generated follow-up SMS to {contact['customer_id']}")
             

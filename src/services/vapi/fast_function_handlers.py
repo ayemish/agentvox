@@ -8,6 +8,7 @@ Heavy processing is deferred to background tasks to maintain conversation flow.
 import logging
 import time
 from typing import Dict, Any, Optional, List
+from ...core.crm_tagging_config import get_crm_tagging_config
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ class FastVAPIFunctionHandler:
     
     def __init__(self):
         self._ghl_integration = None  # Lazy loaded
+        self.tagging_config = get_crm_tagging_config("tennessee_standard", "plumbing")
         self.function_map = {
             "get_contact_info": self.handle_get_contact_info_fast,
             "create_lead": self.handle_create_lead_fast,
@@ -332,15 +334,24 @@ class FastVAPIFunctionHandler:
             if not phone and not email:
                 return {"success": False, "error": "Phone number or email required"}
             
-            # Create contact in GHL
+            # Create contact in GHL with configurable tagging
             contact_data = {
                 "firstName": first_name,
                 "lastName": last_name,
                 "phone": phone or "",
-                "email": email or "",
-                "source": "voice_agent_vapi",
-                "tags": ["voice_call", "vapi"]
+                "email": email or ""
             }
+            
+            # Add configurable tags and source for VAPI create_contact function
+            config_tags = self.tagging_config.get_vapi_function_tags("create_contact")
+            if config_tags:
+                contact_data["tags"] = config_tags
+                
+            config_source = self.tagging_config.get_contact_creation_source("voice")
+            if config_source:
+                contact_data["source"] = config_source
+            elif not self.tagging_config.should_preserve_existing_source():
+                contact_data["source"] = "voice_agent_vapi"
             
             logger.info(f"Creating GHL contact: {contact_data}")
             
