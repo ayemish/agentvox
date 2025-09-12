@@ -73,9 +73,8 @@ class ResponseGenerationAgent:
             if response:
                 state["responses_to_send"].append(response)
             
-            # Mark as completed
-            state["completed"] = True
-            state["next_agent"] = "completed"
+            # Route to Integration Orchestrator to send the response
+            state["next_agent"] = "integration_orchestrator"
             
             logger.info(f"✅ Response generated in {preferred_language.value}")
             return state
@@ -92,7 +91,7 @@ class ResponseGenerationAgent:
             )
             
             state["responses_to_send"].append(fallback)
-            state["completed"] = True
+            state["next_agent"] = "integration_orchestrator"
             state["errors"].append(f"Response generation failed: {str(e)}")
             
             return state

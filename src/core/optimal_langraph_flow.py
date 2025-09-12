@@ -91,11 +91,11 @@ class OptimalLangGraphFlow:
             }
         )
         
-        # Appointment Intelligence goes to Integration Orchestrator
-        workflow.add_edge("appointment_intelligence", "integration_orchestrator")
+        # Appointment Intelligence goes to Response Generation
+        workflow.add_edge("appointment_intelligence", "response_generation")
         
-        # Data Operations goes to Integration Orchestrator
-        workflow.add_edge("data_operations", "integration_orchestrator")
+        # Data Operations goes to Response Generation
+        workflow.add_edge("data_operations", "response_generation")
         
         # Response Generation can go to Integration Orchestrator or END
         workflow.add_conditional_edges(
