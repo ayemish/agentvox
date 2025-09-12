@@ -105,17 +105,10 @@ class ResponseGenerationAgent:
                                       state: MultilingualAgentState) -> MultilingualResponse:
         """Generate response based on customer intent"""
         
-        from langchain_openai import ChatOpenAI
         from langchain_core.messages import HumanMessage, SystemMessage
-        from ...core.config import get_settings
+        from ...core.llm_factory import get_llm_for_agent
         
-        settings = get_settings()
-        llm = ChatOpenAI(
-            model="gpt-4o",
-            temperature=0.3,  # Slightly higher for more natural responses
-            api_key=settings.openai_api_key,
-            base_url="https://openrouter.ai/api/v1",
-        )
+        llm = get_llm_for_agent("response_generation", temperature=0.3)
         
         # Industry-specific response guidelines
         industry_guidelines = {

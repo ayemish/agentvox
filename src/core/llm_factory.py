@@ -66,12 +66,21 @@ class LLMFactory:
         
         # Map agent names to model config fields
         model_map = {
+            # Legacy agents
             "master_orchestrator": self.settings.master_orchestrator_model,
             "communication_agent": self.settings.communication_agent_model, 
             "appointment_agent": self.settings.appointment_agent_model,
             "crm_integration_agent": self.settings.crm_integration_agent_model,
             "ai_reasoning": self.settings.ai_reasoning_model,
             "emergency_agent": self.settings.emergency_agent_model,
+            
+            # Optimal agents
+            "language_intelligence": self.settings.ai_reasoning_model,  # Use best model for language detection
+            "customer_intelligence": self.settings.communication_agent_model,
+            "appointment_intelligence": self.settings.appointment_agent_model,
+            "data_operations": self.settings.crm_integration_agent_model,
+            "response_generation": self.settings.communication_agent_model,
+            "integration_orchestrator": self.settings.crm_integration_agent_model,
         }
         
         # Get model for this agent, fallback to default

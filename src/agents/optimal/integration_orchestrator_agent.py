@@ -7,6 +7,8 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 import asyncio
 
+from twilio.rest import Client
+from ...core.config import get_settings
 from ...core.multilingual_state import (
     MultilingualAgentState, CustomerProfile, CRMSystem, CRMOperation,
     MultilingualResponse, Channel, SupportedLanguage
@@ -241,49 +243,75 @@ class IntegrationOrchestratorAgent:
         """Update Supabase database with conversation results"""
         try:
             from ...database.client_mvp import get_mvp_database
-            from ...core.state_persistence import StatePersistenceService
+            from ...database.models_mvp import ConversationCreate, MessageCreate
             
-            # Update conversation state
-            persistence = StatePersistenceService()
+            db = await get_mvp_database()
             
-            # Save current message and response
-            await persistence.save_conversation_state(
-                customer_id=state["customer_id"],
-                inbound_message=state["current_message"].content,
-                outbound_responses=[r.content for r in state.get("responses_to_send", [])],
+            # Save conversation and messages directly using current schema
+            customer_id = state["customer_id"]
+            
+            # Create or find conversation with multilingual support
+            detected_language = state.get("language_detection")
+            conversation_data = ConversationCreate(
+                customer_id=customer_id,
                 channel=state["channel"],
-                metadata={
-                    "intent": state.get("intent_analysis").primary_intent.value if state.get("intent_analysis") else "unknown",
-                    "language": state.get("customer_profile").preferred_language.value if state.get("customer_profile") else "en",
+                conversation_language=detected_language.detected_language.value if detected_language else "en",
+                language_confidence=detected_language.confidence if detected_language else 1.0,
+                agent_flow_path=["language_intelligence", "customer_intelligence", "response_generation", "integration_orchestrator"],
+                cultural_adaptations=detected_language.cultural_markers if detected_language else [],
+                context={
                     "crm_operations": len(state.get("crm_operations", [])),
-                    "errors": state.get("errors", [])
+                    "errors": state.get("errors", []),
+                    "optimal_system_version": "v1.0"
                 }
             )
             
-            # Update customer profile if needed
-            customer_profile = state.get("customer_profile")
-            if customer_profile and state.get("contact_updates"):
-                db = await get_mvp_database()
-                
-                # Update customer record with any contact updates
-                updates = state["contact_updates"]
-                if updates.get("contact_info"):
-                    await db.update_customer_info(
-                        customer_id=state["customer_id"],
-                        updates=updates["contact_info"]
-                    )
-                
-                if updates.get("preferences"):
-                    # Update language preferences
-                    preferred_lang = updates["preferences"].get("preferred_language")
-                    if preferred_lang:
-                        await db.update_customer_metadata(
-                            customer_id=state["customer_id"],
-                            metadata={"preferred_language": preferred_lang}
-                        )
+            # Find existing conversation or create new one
+            existing_conv = await db.get_conversation_by_customer_channel(customer_id, state["channel"])
+            if existing_conv:
+                conversation_id = existing_conv.id
+            else:
+                new_conv = await db.create_conversation(conversation_data)
+                conversation_id = new_conv.id
             
-            logger.info("✅ Database updated successfully")
-            return {"success": True}
+            # Save customer message with multilingual data
+            intent_analysis = state.get("intent_analysis")
+            customer_message = MessageCreate(
+                conversation_id=conversation_id,
+                direction="inbound",
+                sender_type="customer",
+                content=state["current_message"].content if hasattr(state["current_message"], 'content') else str(state["current_message"]),
+                language=detected_language.detected_language.value if detected_language else "en",
+                intent_detected=intent_analysis.primary_intent.value if intent_analysis else None,
+                sentiment_score=getattr(intent_analysis, 'sentiment_score', None) if intent_analysis else None,
+                processed_by_agent="language_intelligence",
+                channel_metadata={
+                    "processed_by_optimal_agents": True,
+                    "urgency_level": intent_analysis.urgency_level.value if intent_analysis else "standard",
+                    "confidence": intent_analysis.confidence if intent_analysis else 1.0
+                }
+            )
+            await db.create_message(customer_message)
+            
+            # Save AI responses with language info
+            responses = state.get("responses_to_send", [])
+            for response in responses:
+                ai_message = MessageCreate(
+                    conversation_id=conversation_id,
+                    direction="outbound", 
+                    sender_type="agent",
+                    content=response.content if hasattr(response, 'content') else str(response),
+                    language=response.primary_language.value if hasattr(response, 'primary_language') else "en",
+                    processed_by_agent="integration_orchestrator",
+                    channel_metadata={
+                        "generated_by": "response_generation_agent",
+                        "culturally_adapted": hasattr(response, 'cultural_adaptations') and len(response.cultural_adaptations) > 0
+                    }
+                )
+                await db.create_message(ai_message)
+            
+            logger.info("✅ Database updated successfully with optimal agents data")
+            return {"success": True, "conversation_id": str(conversation_id)}
             
         except Exception as e:
             logger.error(f"Database update failed: {e}")

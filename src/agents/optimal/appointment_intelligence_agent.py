@@ -92,17 +92,10 @@ class AppointmentIntelligenceAgent:
                                          catalog: Optional[IndustryServiceCatalog]) -> Dict[str, Any]:
         """Extract appointment details using structured AI"""
         
-        from langchain_openai import ChatOpenAI
         from langchain_core.messages import HumanMessage, SystemMessage
-        from ...core.config import get_settings
+        from ...core.llm_factory import get_llm_for_agent
         
-        settings = get_settings()
-        llm = ChatOpenAI(
-            model="gpt-4o",
-            temperature=0.1,
-            api_key=settings.openai_api_key,
-            base_url="https://openrouter.ai/api/v1",
-        )
+        llm = get_llm_for_agent("appointment_intelligence", temperature=0.1)
         
         # Industry-specific appointment types
         industry_appointments = {

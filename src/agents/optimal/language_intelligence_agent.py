@@ -4,14 +4,13 @@ Detects language, cultural context, and provides translation services
 """
 import logging
 from typing import Dict, Any
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from ...core.multilingual_state import (
     MultilingualAgentState, SupportedLanguage, MultilingualIntent, 
     IntentType, UrgencyLevel, CustomerProfile
 )
-from ...core.config import get_settings
+from ...core.llm_factory import get_llm_for_agent
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +28,7 @@ class LanguageIntelligenceAgent:
     """
     
     def __init__(self):
-        self.settings = get_settings()
-        self.llm = ChatOpenAI(
-            model="gpt-4o",  # Better multilingual support
-            temperature=0.1,
-            api_key=self.settings.openai_api_key,
-            base_url="https://openrouter.ai/api/v1",
-        )
+        self.llm = get_llm_for_agent("language_intelligence", temperature=0.1)
     
     async def __call__(self, state: MultilingualAgentState) -> MultilingualAgentState:
         """Process language intelligence for incoming message"""

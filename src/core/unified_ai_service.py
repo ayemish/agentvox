@@ -4,14 +4,13 @@ Eliminates JSON parsing and provides consistent AI capabilities across agents
 """
 import logging
 from typing import Optional, Dict, Any, List
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from .ai_response_models import (
     ContactUpdate, AddressUpdate, IntentClassification, 
     CustomerInformationRequest, MessageAnalysisComplete
 )
-from .config import get_settings
+from .llm_factory import get_llm_for_agent
 
 logger = logging.getLogger(__name__)
 
@@ -20,14 +19,7 @@ class UnifiedAIService:
     """Centralized AI service providing structured outputs for all agents"""
     
     def __init__(self):
-        self.settings = get_settings()
-        self.llm = ChatOpenAI(
-            model="gpt-4o-mini", 
-            temperature=0.1,
-            api_key=self.settings.openai_api_key,
-            base_url="https://openrouter.ai/api/v1",
-            default_headers={"HTTP-Referer": "https://voice-agent-platform.com"}
-        )
+        self.llm = get_llm_for_agent("ai_reasoning", temperature=0.1)
     
     async def analyze_contact_update(self, message: str, customer_data: Dict = None, conversation_history: List = None) -> ContactUpdate:
         """Structured contact update analysis for Communication Agent"""
