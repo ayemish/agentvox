@@ -8,7 +8,7 @@ from datetime import datetime
 
 from ...core.multilingual_state import (
     MultilingualAgentState, CustomerProfile, CRMSystem, Industry, 
-    SupportedLanguage, CRMOperation
+    SupportedLanguage, CRMOperation, IntentType
 )
 
 logger = logging.getLogger(__name__)
