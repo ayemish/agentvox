@@ -395,7 +395,13 @@ class MVPDatabaseClient:
             return Appointment(**appointment_data.dict(), id=UUID("00000000-0000-0000-0000-000000000003"))
             
         async with self.get_client() as client:
-            data_dict = appointment_data.dict()
+            # Handle both dict and Pydantic models
+            if hasattr(appointment_data, 'model_dump'):
+                data_dict = appointment_data.model_dump()
+            elif hasattr(appointment_data, 'dict'):
+                data_dict = appointment_data.dict()
+            else:
+                data_dict = appointment_data
             data_dict["customer_id"] = str(data_dict["customer_id"])
             if data_dict.get("conversation_id"):
                 data_dict["conversation_id"] = str(data_dict["conversation_id"])

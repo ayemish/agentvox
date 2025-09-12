@@ -981,12 +981,21 @@ FULL TRANSCRIPT:
             scheduled_at = parse_date(appointment_data["scheduled_time"])
             end_time = parse_date(appointment_data.get("end_time", appointment_data["scheduled_time"]))
             
+            # Map service type to valid appointment type
+            service_type = appointment_data.get("service_type", "Service")
+            appointment_type = "service_call"  # Default
+            if "consult" in service_type.lower() or "estimate" in service_type.lower():
+                appointment_type = "consultation"
+            elif "emergency" in service_type.lower():
+                appointment_type = "emergency"
+            
             # Create appointment record
             appointment_create = AppointmentCreate(
-                customer_id=customer["id"],
+                customer_id=str(customer["id"]),
                 external_appointment_id=crm_appointment.get("appointment_id", crm_appointment.get("id")),
-                title=f"{appointment_data.get('service_type', 'Service')} Appointment",
-                service_type=appointment_data.get("service_type", "Service"),
+                title=f"{service_type} Appointment",
+                appointment_type=appointment_type,
+                service_type=service_type,
                 scheduled_at=scheduled_at,
                 estimated_duration_minutes=int((end_time - scheduled_at).total_seconds() / 60),
                 status="scheduled",
@@ -1000,7 +1009,7 @@ FULL TRANSCRIPT:
             )
             
             # Create appointment in database
-            appointment_id = await db.create_appointment(appointment_create.dict())
+            appointment_id = await db.create_appointment(appointment_create.model_dump())
             logger.info(f"✅ Synced appointment {crm_appointment.get('appointment_id')} to database: {appointment_id}")
             
         except Exception as e:
