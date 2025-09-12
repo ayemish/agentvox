@@ -36,29 +36,16 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
         # Debug: Log the full webhook data structure  
         logger.info(f"🔍 GHL WEBHOOK DEBUG: Full data received: {webhook_data}")
         
-        # Extract data from actual GHL webhook format
-        contact_id = webhook_data.get("contact_id")
-        message_data = webhook_data.get("message", {})
-        message_body = message_data.get("body", "")
-        message_type = webhook_data.get("customData", {}).get("messageType", "SMS")
+        # ALLOW ALL REQUESTS FOR DEBUGGING - Log and return success
+        logger.info(f"🚀 WEBHOOK RECEIVED: Processing any payload for debugging")
         
-        # Determine event type based on message presence
-        event_type = "InboundMessage" if message_body else "unknown"
-        
-        logger.info(f"📨 Received GHL webhook: {event_type} from contact {contact_id}")
-        
-        # Only process inbound message events
-        if event_type not in ["InboundMessage", "ProviderInboundMessage"]:
-            logger.info(f"Ignoring webhook type: {event_type}")
-            return {"status": "ignored", "reason": f"Not processing {event_type}"}
-        
-        if not contact_id:
-            logger.error("No contact ID in webhook")
-            return {"status": "error", "message": "Missing contact ID"}
-        
-        if not message_body:
-            logger.info("No message content found")
-            return {"status": "ignored", "reason": "No message content"}
+        # Return immediate success response for any request
+        return {
+            "status": "received", 
+            "message": "Webhook logged successfully",
+            "data_keys": list(webhook_data.keys()) if webhook_data else [],
+            "debug": True
+        }
         
         
         # Extract additional contact info from GHL payload
