@@ -494,14 +494,104 @@ FULL TRANSCRIPT:
                     }
                 )
             
+            # Generate and send follow-up SMS
+            sms_result = await self._send_post_call_sms(state, summary, call_id)
+            
             logger.info(f"✅ Call record created successfully for call {call_id}")
             return {
                 "success": True,
                 "call_id": call_id,
                 "note_created": True,
-                "contact_updated": True
+                "contact_updated": True,
+                "sms_sent": sms_result.get("success", False),
+                "sms_message": sms_result.get("message", "")
             }
             
         except Exception as e:
             logger.error(f"❌ Failed to process call record: {e}")
+            return {"success": False, "error": str(e)}
+    
+    async def _send_post_call_sms(self, state: MultilingualAgentState, summary: str, call_id: str) -> Dict[str, Any]:
+        """Generate and send intelligent follow-up SMS based on call outcome"""
+        try:
+            logger.info(f"📱 Generating post-call SMS for call {call_id}")
+            
+            # Get customer profile information
+            customer_profile = state.get("customer_profile")
+            if not customer_profile or not customer_profile.ghl_contact_id:
+                logger.warning("No customer profile found for SMS - skipping")
+                return {"success": False, "reason": "No customer profile"}
+            
+            # Extract call information for SMS generation
+            structured_data = state.get("current_message", {}).get("metadata", {}).get("structured_data", {})
+            appointment_info = structured_data.get("appointment", {})
+            service_request = structured_data.get("service_request", {})
+            customer_name = customer_profile.first_name or "there"
+            
+            # Generate intelligent follow-up message based on call outcome
+            from ...core.llm_factory import get_llm_for_agent
+            llm = get_llm_for_agent("integration_orchestrator", temperature=0.3)
+            
+            # Build context for AI SMS generation
+            sms_prompt = f"""Create a professional follow-up SMS for TN Standard plumbing service after this call:
+
+Customer: {customer_name}
+Service Request: {service_request.get('problem_description', 'General inquiry')}
+Call Summary: {summary[:150]}...
+
+Appointment Details:
+- Scheduled: {appointment_info.get('scheduled_date', 'Not scheduled')} at {appointment_info.get('scheduled_time', '')}
+- Address: {structured_data.get('property', {}).get('address', 'Address confirmed')}
+
+SMS Requirements:
+1. Keep under 160 characters
+2. Thank them for calling TN Standard  
+3. Include SPECIFIC next steps based on call outcome
+4. If appointment scheduled: confirm date/time
+5. If info needed: ask for specific details
+6. Professional but friendly tone
+7. Include contact info if needed
+
+Generate ONLY the SMS text (no quotes, no JSON):"""
+
+            # Generate SMS using AI
+            from langchain_core.messages import HumanMessage
+            response = await llm.ainvoke([HumanMessage(content=sms_prompt)])
+            sms_message = response.content.strip().replace('"', '').replace("'", "")
+            
+            # Ensure message is under 160 characters
+            if len(sms_message) > 160:
+                sms_message = sms_message[:157] + "..."
+            
+            logger.info(f"Generated SMS: {sms_message}")
+            
+            # Send SMS via GHL
+            from ...integrations.ghl_integration import GHLIntegration
+            from ...core.crm_config import get_crm_config
+            
+            ghl_config = get_crm_config("ghl", "tennessee_standard")
+            
+            async with GHLIntegration(ghl_config) as ghl:
+                await ghl.authenticate()
+                
+                # Send the SMS
+                result = await ghl.send_message(
+                    contact_id=customer_profile.ghl_contact_id,
+                    message=sms_message,
+                    channel_type="SMS"
+                )
+                
+                if result and result.get("success"):
+                    logger.info(f"✅ Post-call SMS sent successfully to {customer_name}")
+                    return {
+                        "success": True,
+                        "message": sms_message,
+                        "contact_id": customer_profile.ghl_contact_id
+                    }
+                else:
+                    logger.error(f"❌ Failed to send post-call SMS: {result}")
+                    return {"success": False, "error": "SMS send failed", "message": sms_message}
+                    
+        except Exception as e:
+            logger.error(f"❌ Post-call SMS generation failed: {e}")
             return {"success": False, "error": str(e)}

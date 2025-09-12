@@ -371,7 +371,63 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         customer_info = structured_data.get("customer", {})
         phone_number = customer_info.get("phone", "").replace(" ", "")  # Remove spaces from phone
         
-        logger.info(f"End-of-call report - Call ID: {call_id}, Phone: {phone_number}")
+        # Use Customer Intelligence Agent to find/resolve the GHL contact ID
+        ghl_contact_id = None
+        if phone_number:
+            try:
+                from ...agents.optimal.customer_intelligence_agent import CustomerIntelligenceAgent
+                from ...core.multilingual_state import MultilingualAgentState, MultilingualMessage, Channel, MessageDirection
+                
+                # Create a temporary state for customer lookup
+                temp_message = MultilingualMessage(
+                    content=f"Customer lookup for phone: {phone_number}",
+                    direction=MessageDirection.INBOUND,
+                    channel=Channel.VOICE,
+                    timestamp=datetime.utcnow(),
+                    metadata={
+                        "call_id": call_id,
+                        "phone_number": phone_number,
+                        "structured_data": structured_data
+                    }
+                )
+                
+                temp_state = MultilingualAgentState({
+                    'customer_id': f"temp_{call_id}",
+                    'current_message': temp_message,
+                    'channel': Channel.VOICE,
+                    'customer_profile': None,
+                    'conversation_history': [],
+                    'industry_catalog': None,
+                    'intent_analysis': None,
+                    'language_detection': None,
+                    'appointment_request': None,
+                    'contact_updates': None,
+                    'payment_operations': None,
+                    'crm_operations': [],
+                    'outbound_campaigns': [],
+                    'responses_to_send': [],
+                    'next_agent': 'customer_intelligence',
+                    'completed': False,
+                    'requires_human_escalation': False,
+                    'errors': [],
+                    'webhook_data': {"phone_number": phone_number}
+                })
+                
+                # Use Customer Intelligence Agent to resolve contact
+                customer_agent = CustomerIntelligenceAgent()
+                result_state = await customer_agent.invoke(temp_state)
+                
+                # Extract GHL contact ID from the resolved customer profile
+                if result_state.get("customer_profile") and result_state["customer_profile"].get("ghl_contact_id"):
+                    ghl_contact_id = result_state["customer_profile"]["ghl_contact_id"]
+                    logger.info(f"Customer Intelligence Agent found GHL contact ID: {ghl_contact_id}")
+                else:
+                    logger.warning(f"Customer Intelligence Agent could not resolve GHL contact ID for {phone_number}")
+                    
+            except Exception as e:
+                logger.error(f"Failed to use Customer Intelligence Agent for contact lookup: {e}")
+        
+        logger.info(f"End-of-call report - Call ID: {call_id}, Phone: {phone_number}, GHL ID: {ghl_contact_id}")
         logger.info(f"Transcript length: {len(transcript)} chars, Summary: {summary[:100]}...")
         
         # Route through optimal flow for post-call processing
@@ -416,14 +472,25 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         
         # Process through optimal flow
         flow = get_optimal_langraph_flow()
-        result = await flow.process_webhook({
+        
+        # Prepare webhook data with proper contact_id for optimal flow
+        webhook_payload = {
             "call_id": call_id,
             "transcript": transcript,
             "summary": summary,
             "phone_number": phone_number,
             "channel": "voice",
-            "structured_data": structured_data
-        })
+            "structured_data": structured_data,
+            "message": {"body": summary}  # Use summary as message body for processing
+        }
+        
+        # Use GHL contact ID if available, otherwise fallback to phone-based ID
+        if ghl_contact_id:
+            webhook_payload["contact_id"] = ghl_contact_id
+        else:
+            webhook_payload["contact_id"] = f"phone_{phone_number.replace('+', '').replace('-', '')}" if phone_number else f"call_{call_id}"
+        
+        result = await flow.process_webhook(webhook_payload)
         
         if result.get("success"):
             logger.info(f"Post-call follow-up completed for {call_id}: {result.get('actions_taken', [])}")
