@@ -123,6 +123,9 @@ Respond with clear, actionable routing decisions."""
             elif analysis["intent"] == "emergency":
                 target_agent = "emergency"
                 updates["is_emergency"] = True
+            elif analysis["intent"] in ["contact_info_update", "address_update"]:
+                # Route contact/address updates to specialized AI agent
+                target_agent = "contact_update"
             elif analysis["intent"] == "appointment":
                 target_agent = "appointment"
             elif state["channel"] == "voice":
@@ -415,6 +418,9 @@ Respond with clear, actionable routing decisions."""
             elif agent_name == "context":
                 from .context_agent import ContextAgent
                 agent = ContextAgent("plumbing", "tennessee_standard")
+            elif agent_name == "contact_update":
+                from .contact_update_agent import ContactUpdateAgent
+                agent = ContactUpdateAgent("plumbing", "tennessee_standard")
             else:
                 logger.warning(f"Unknown agent: {agent_name}, falling back to communication")
                 from .communication_agent import CommunicationAgent
