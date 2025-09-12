@@ -172,7 +172,13 @@ async def process_ghl_message(state: Dict[str, Any]):
         
         # Process through optimal flow
         flow = get_optimal_langraph_flow()
-        result = await flow.ainvoke({"state": initial_state})
+        result = await flow.process_webhook({
+            "customer_id": state["customer_id"],
+            "message": state.get("current_message", ""),
+            "channel": state.get("channel", "sms"),
+            "customer_data": state.get("customer_data", {}),
+            "webhook_data": state.get("webhook_data", {})
+        })
         
         # Extract final state
         final_state = result.get("state", initial_state)

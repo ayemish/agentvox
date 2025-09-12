@@ -335,7 +335,13 @@ async def process_completed_call(call_id: str, transcript: str, summary: str, we
         
         # Get optimal flow and process
         flow = get_optimal_langraph_flow()
-        result = await flow.ainvoke({"state": initial_state})
+        result = await flow.process_webhook({
+            "call_id": call_id,
+            "transcript": transcript,
+            "summary": summary,
+            "phone_number": phone_number,
+            "channel": "voice"
+        })
         
         logger.info(f"Processed completed call through optimal AI agents: {call_id}")
         
@@ -410,7 +416,14 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         
         # Process through optimal flow
         flow = get_optimal_langraph_flow()
-        result = await flow.ainvoke({"state": initial_state})
+        result = await flow.process_webhook({
+            "call_id": call_id,
+            "transcript": transcript,
+            "summary": summary,
+            "phone_number": phone_number,
+            "channel": "voice",
+            "structured_data": structured_data
+        })
         
         if result.get("success"):
             logger.info(f"Post-call follow-up completed for {call_id}: {result.get('actions_taken', [])}")
