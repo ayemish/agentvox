@@ -103,7 +103,9 @@ class Settings(BaseSettings):
     metrics_port: int = Field(9090, description="Metrics endpoint port")
     
     class Config:
-        env_file = ".env"
+        # In production, Railway env vars will be available automatically
+        # The .env file is only used for local development
+        env_file = ".env" if os.path.exists(".env") else None
         env_file_encoding = "utf-8"
         case_sensitive = False
         extra = "ignore"  # Ignore extra fields in .env for MVP
@@ -120,4 +122,17 @@ class Settings(BaseSettings):
 @lru_cache()
 def get_settings() -> Settings:
     """Get cached application settings"""
-    return Settings()
+    settings = Settings()
+    
+    # Debug: Log what we actually loaded
+    import logging
+    logger = logging.getLogger(__name__)
+    logger.info(f"🔍 Settings loaded - OpenRouter key present: {'YES' if settings.openrouter_api_key else 'NO'}")
+    logger.info(f"🔍 Settings loaded - OpenAI key present: {'YES' if settings.openai_api_key else 'NO'}")
+    logger.info(f"🔍 Settings loaded - LLM provider: {settings.llm_provider}")
+    
+    return settings
+
+def clear_settings_cache():
+    """Clear the settings cache - useful for testing or when env vars change"""
+    get_settings.cache_clear()

@@ -28,7 +28,9 @@ class LanguageIntelligenceAgent:
     """
     
     def __init__(self):
+        logger.info("🔍 Language Intelligence Agent initializing...")
         self.llm = get_llm_for_agent("language_intelligence", temperature=0.1)
+        logger.info("✅ Language Intelligence Agent LLM created successfully")
     
     async def __call__(self, state: MultilingualAgentState) -> MultilingualAgentState:
         """Process language intelligence for incoming message"""
