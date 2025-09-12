@@ -136,24 +136,39 @@ async def process_ghl_message(state: Dict[str, Any]):
         
         # Import optimal flow
         from ...core.optimal_langraph_flow import get_optimal_langraph_flow
-        from ...core.multilingual_state import MultilingualSystemState
+        from ...core.multilingual_state import MultilingualAgentState
         
-        # Create initial state for optimal flow
-        initial_state = MultilingualSystemState(
-            message_type="incoming_message",
-            channel=state.get("channel", "sms"),
-            customer_phone=state.get("phone_number", ""),
-            message_content=state.get("current_message", ""),
-            industry_key="plumbing",  # Should be determined from context
-            client_id="tennessee_standard",  # Should be determined from location
-            metadata={
-                "ghl_contact_id": state["customer_id"],
-                "customer_data": state.get("customer_data", {}),
-                "webhook_data": state.get("webhook_data", {}),
-                "channel_metadata": state.get("channel_metadata", {}),
-                "location_id": state.get("location_id", "")
-            }
-        )
+        # Create initial state for optimal flow with all required fields
+        initial_state = MultilingualAgentState({
+            # Required fields
+            'customer_id': state["customer_id"],
+            'current_message': {
+                'content': state.get("current_message", ""),
+                'direction': 'inbound',
+                'timestamp': '2025-01-01T12:00:00Z',
+                'channel': state.get("channel", "sms"),
+                'language': 'unknown',
+                'metadata': state.get("channel_metadata", {})
+            },
+            'channel': state.get("channel", "sms"),
+            
+            # Optional fields with defaults
+            'customer_profile': None,
+            'conversation_history': [],
+            'industry_catalog': None,
+            'intent_analysis': None,
+            'language_detection': None,
+            'appointment_request': None,
+            'contact_updates': None,
+            'payment_operations': None,
+            'crm_operations': [],
+            'outbound_campaigns': [],
+            'responses_to_send': [],
+            'next_agent': 'language_intelligence',
+            'completed': False,
+            'requires_human_escalation': False,
+            'errors': []
+        })
         
         # Process through optimal flow
         flow = get_optimal_langraph_flow()

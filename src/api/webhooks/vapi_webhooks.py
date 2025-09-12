@@ -293,7 +293,7 @@ async def process_completed_call(call_id: str, transcript: str, summary: str, we
     """Process completed call - route through optimal AI agent team for processing"""
     try:
         from ...core.optimal_langraph_flow import get_optimal_langraph_flow
-        from ...core.multilingual_state import MultilingualSystemState
+        from ...core.multilingual_state import MultilingualAgentState
         from ...database.client_mvp import get_mvp_database
         
         db = await get_mvp_database()
@@ -301,23 +301,37 @@ async def process_completed_call(call_id: str, transcript: str, summary: str, we
         # Extract phone number from webhook data
         phone_number = webhook_data.get("call", {}).get("customer", {}).get("number", "")
         
-        # Create initial state for optimal flow
-        initial_state = MultilingualSystemState(
-            message_type="voice_call_ended",
-            channel="voice",
-            customer_phone=phone_number,
-            message_content=transcript,
-            industry_key="plumbing",  # Should be determined from call context
-            metadata={
-                "call_id": call_id,
-                "transcript": transcript,
-                "summary": summary,
-                "duration": webhook_data.get("call", {}).get("duration", 0),
-                "outcome": webhook_data.get("call", {}).get("outcome", "completed"),
-                "raw_webhook_data": webhook_data,
-                "source": "vapi_call_ended"
-            }
-        )
+        # Create initial state for optimal flow with all required fields
+        initial_state = MultilingualAgentState({
+            # Required fields
+            'customer_id': f"phone_{phone_number.replace('+', '').replace('-', '')}",
+            'current_message': {
+                'content': transcript,
+                'direction': 'inbound',
+                'timestamp': '2025-01-01T12:00:00Z',
+                'channel': 'voice',
+                'language': 'unknown',
+                'metadata': {"call_id": call_id, "summary": summary}
+            },
+            'channel': 'voice',
+            
+            # Optional fields with defaults
+            'customer_profile': None,
+            'conversation_history': [],
+            'industry_catalog': None,
+            'intent_analysis': None,
+            'language_detection': None,
+            'appointment_request': None,
+            'contact_updates': None,
+            'payment_operations': None,
+            'crm_operations': [],
+            'outbound_campaigns': [],
+            'responses_to_send': [],
+            'next_agent': 'language_intelligence',
+            'completed': False,
+            'requires_human_escalation': False,
+            'errors': []
+        })
         
         # Get optimal flow and process
         flow = get_optimal_langraph_flow()
@@ -356,26 +370,43 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         
         # Route through optimal flow for post-call processing
         from ...core.optimal_langraph_flow import get_optimal_langraph_flow
-        from ...core.multilingual_state import MultilingualSystemState
+        from ...core.multilingual_state import MultilingualAgentState
         
-        # Create initial state for optimal flow
-        initial_state = MultilingualSystemState(
-            message_type="voice_call_ended",
-            channel="voice",
-            customer_phone=phone_number,
-            message_content=transcript,
-            industry_key="plumbing",
-            client_id="tennessee_standard",
-            metadata={
-                "call_id": call_id,
-                "transcript": transcript,
-                "summary": summary,
-                "customer_data": customer_info,
-                "structured_data": structured_data,
-                "raw_webhook_data": webhook_data,
-                "source": "vapi_call_ended"
-            }
-        )
+        # Create initial state for optimal flow with all required fields
+        initial_state = MultilingualAgentState({
+            # Required fields
+            'customer_id': f"phone_{phone_number.replace('+', '').replace('-', '')}" if phone_number else f"call_{call_id}",
+            'current_message': {
+                'content': transcript,
+                'direction': 'inbound', 
+                'timestamp': '2025-01-01T12:00:00Z',
+                'channel': 'voice',
+                'language': 'unknown',
+                'metadata': {
+                    "call_id": call_id,
+                    "summary": summary,
+                    "structured_data": structured_data
+                }
+            },
+            'channel': 'voice',
+            
+            # Optional fields with defaults
+            'customer_profile': None,
+            'conversation_history': [],
+            'industry_catalog': None,
+            'intent_analysis': None,
+            'language_detection': None,
+            'appointment_request': None,
+            'contact_updates': None,
+            'payment_operations': None,
+            'crm_operations': [],
+            'outbound_campaigns': [],
+            'responses_to_send': [],
+            'next_agent': 'language_intelligence',
+            'completed': False,
+            'requires_human_escalation': False,
+            'errors': []
+        })
         
         # Process through optimal flow
         flow = get_optimal_langraph_flow()
