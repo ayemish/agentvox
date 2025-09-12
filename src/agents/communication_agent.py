@@ -1104,7 +1104,30 @@ If you need immediate assistance, please call us directly.
                     result = await handler.handle_update_contact_info_fast(updates, "sms-update")
                     
                     if result.get("success"):
-                        return result.get("message", "Contact information updated successfully!")
+                        # Create a more natural response for address updates
+                        if any(field in updates for field in ["address1", "city", "state", "postalCode"]):
+                            # Format the updated address for confirmation
+                            address_parts = []
+                            if updates.get("address1"):
+                                address_parts.append(updates["address1"])
+                            
+                            location_parts = []
+                            if updates.get("city"):
+                                location_parts.append(updates["city"])
+                            if updates.get("state") and updates.get("postalCode"):
+                                location_parts.append(f"{updates['state']} {updates['postalCode']}")
+                            elif updates.get("state"):
+                                location_parts.append(updates["state"])
+                            elif updates.get("postalCode"):
+                                location_parts.append(updates["postalCode"])
+                            
+                            if location_parts:
+                                address_parts.append(", ".join(location_parts))
+                            
+                            full_address = ", ".join(address_parts) if address_parts else "your new address"
+                            return f"Perfect! I've updated your address to {full_address}. Thanks for letting me know!"
+                        else:
+                            return result.get("message", "Contact information updated successfully!")
                     else:
                         return f"Update failed: {result.get('error', 'Unknown error')}"
             
@@ -1170,9 +1193,12 @@ If you need immediate assistance, please call us directly.
             
             Customer message: "{message}"
             
+            CRITICAL: When doing partial updates, you MUST preserve existing address components that aren't being changed. 
+            Do NOT use placeholders like [City], [State], [Zip Code] - use the actual current values.
+            
             Please analyze the customer's request and respond with a JSON object containing one of these scenarios:
             
-            SCENARIO 1 - Complete address update:
+            SCENARIO 1 - Complete address update (customer provides full new address):
             {{
                 "action": "update_complete",
                 "address1": "full street address",
@@ -1181,13 +1207,13 @@ If you need immediate assistance, please call us directly.
                 "postalCode": "zip code"
             }}
             
-            SCENARIO 2 - Partial address update (use current address as base):
+            SCENARIO 2 - Partial address update (use current address as base, preserve unchanged parts):
             {{
                 "action": "update_partial",
-                "address1": "updated street address (if changed)",
-                "city": "updated city (if changed)",
-                "state": "updated state (if changed)", 
-                "postalCode": "updated zip code (if changed)"
+                "address1": "new street if changed, or keep current street",
+                "city": "new city if changed, or keep current city",
+                "state": "new state if changed, or keep current state", 
+                "postalCode": "new zip if changed, or keep current zip"
             }}
             
             SCENARIO 3 - Need more information:
@@ -1197,14 +1223,20 @@ If you need immediate assistance, please call us directly.
                 "response": "I can help you update your address! Please provide..."
             }}
             
-            Examples of context-aware parsing:
-            - "update to 9507" (when current is "9505 Main St") → only change house number to 9507
-            - "change to Oak Street" → keep house number, change street name
-            - "new zip is 22150" → keep everything, change only ZIP
-            - "I moved to Arlington" → keep street, change city to Arlington
-            - "update my address" (no new info) → ask for complete new address
+            Examples of CORRECT context-aware parsing:
+            - Current: "9505 Locust Hill Drive, Alexandria, VA 22150"
+              Request: "update to 9507 locust hill drive" 
+              → {{"action": "update_partial", "address1": "9507 Locust Hill Drive", "city": "Alexandria", "state": "VA", "postalCode": "22150"}}
             
-            Be smart about context - if they reference part of an address, update only that part while keeping the rest.
+            - Current: "123 Main St, Springfield, VA 22150"  
+              Request: "change to Oak Street"
+              → {{"action": "update_partial", "address1": "123 Oak Street", "city": "Springfield", "state": "VA", "postalCode": "22150"}}
+            
+            - Current: "456 Pine Ave, Richmond, VA 23220"
+              Request: "new zip is 23225"
+              → {{"action": "update_partial", "address1": "456 Pine Ave", "city": "Richmond", "state": "VA", "postalCode": "23225"}}
+            
+            NEVER use placeholders - always use real current values for unchanged components.
             """
             
             messages = [HumanMessage(content=prompt)]

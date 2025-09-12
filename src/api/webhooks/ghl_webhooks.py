@@ -120,66 +120,6 @@ async def handle_ghl_webhook(request: Request, background_tasks: BackgroundTasks
             "channel": detected_channel
         }
         
-        
-        # Extract additional contact info from GHL payload
-        contact_name = webhook_data.get("full_name", "")
-        contact_phone = webhook_data.get("phone", "")
-        contact_email = webhook_data.get("email", "")
-        first_name = webhook_data.get("first_name", "")
-        last_name = webhook_data.get("last_name", "")
-        location_id = webhook_data.get("location", {}).get("id", "")
-        
-        # Map message type to channel
-        channel_map = {
-            "TYPE_EMAIL": "email",
-            "TYPE_SMS": "sms", 
-            "TYPE_FACEBOOK": "facebook",
-            "TYPE_INSTAGRAM": "instagram",
-            "TYPE_WHATSAPP": "whatsapp",
-            "TYPE_LIVE_CHAT": "webchat"
-        }
-        detected_channel = channel_map.get(message_type, "sms")
-        
-        logger.info(f"🎯 Detected channel: {detected_channel} from message_type: {message_type}")
-        
-        # Build state for AI processing
-        state = {
-            "customer_id": contact_id,
-            "phone_number": contact_phone,
-            "current_message": message_body,
-            "channel": detected_channel,
-            "customer_data": {
-                "first_name": first_name,
-                "last_name": last_name,
-                "full_name": contact_name,
-                "email": contact_email,
-                "phone": contact_phone
-            },
-            "webhook_data": webhook_data,  # Preserve full webhook for response
-            "location_id": location_id,
-            "channel_metadata": {
-                "conversation_id": webhook_data.get("conversationId"),
-                "message_id": webhook_data.get("messageId"),
-                "timestamp": webhook_data.get("dateAdded"),
-                "thread_id": webhook_data.get("emailMessageId"),  # For email threading
-                "alt_id": webhook_data.get("altId")  # For FB/IG threading
-            },
-            "urgency": "normal",  # Will be determined by agents
-            "conversation_context": {},
-            "conversation_id": None  # Will be found/created using customer + channel
-        }
-        
-        # Process with AI agents asynchronously
-        background_tasks.add_task(process_ghl_message, state)
-        
-        # Return immediate response to GHL
-        return {
-            "status": "received", 
-            "message": "Processing message",
-            "contact_id": contact_id,
-            "channel": detected_channel
-        }
-        
     except Exception as e:
         logger.error(f"GHL webhook processing failed: {e}")
         return {
@@ -229,24 +169,46 @@ async def store_conversation_async(state: Dict[str, Any], ai_result: Dict[str, A
         db = await get_mvp_database()
         
         # Get or create conversation using contact + channel grouping
-        customer_id = state["customer_id"]
+        ghl_contact_id = state["customer_id"]  # This is GHL contact ID, not database UUID
         channel = state["channel"]
         
+        # First, we need to resolve the GHL contact ID to a database customer UUID
+        # Check if the AI result has contact_data with the database customer UUID
+        database_customer_id = None
+        if ai_result.get("contact_data") and hasattr(ai_result["contact_data"], "id"):
+            database_customer_id = ai_result["contact_data"].id
+        elif ai_result.get("database_customer_id"):
+            database_customer_id = ai_result["database_customer_id"]
+        
+        if not database_customer_id:
+            # Fallback: try to find customer by GHL contact ID in crm_contacts field
+            try:
+                crm_search = db.client.table("customers").select("id").eq("crm_contacts->>ghl", ghl_contact_id).execute()
+                if crm_search.data:
+                    database_customer_id = crm_search.data[0]["id"]
+                    logger.info(f"Found database customer {database_customer_id} for GHL contact {ghl_contact_id}")
+                else:
+                    logger.warning(f"Could not find database customer for GHL contact {ghl_contact_id}")
+                    return  # Skip conversation storage if we can't resolve customer
+            except Exception as e:
+                logger.error(f"Failed to resolve GHL contact to database customer: {e}")
+                return
+        
         # Try to find existing conversation for this contact + channel
-        existing_conversation = await db.get_conversation_by_customer_channel(customer_id, channel)
+        existing_conversation = await db.get_conversation_by_customer_channel(str(database_customer_id), channel)
         if existing_conversation:
             conversation_id = existing_conversation.id
-            logger.info(f"Found existing {channel} conversation {conversation_id} for customer {customer_id}")
+            logger.info(f"Found existing {channel} conversation {conversation_id} for database customer {database_customer_id}")
         else:
             # Create new conversation for this contact + channel
             conversation_data = ConversationCreate(
-                customer_id=customer_id,
+                customer_id=database_customer_id,  # Use database UUID, not GHL contact ID
                 channel=channel,
-                external_conversation_id=f"{customer_id}_{channel}"  # Unique identifier
+                external_conversation_id=f"{ghl_contact_id}_{channel}"  # Use GHL ID for external reference
             )
             conversation = await db.create_conversation(conversation_data)
             conversation_id = conversation.id
-            logger.info(f"Created new {channel} conversation {conversation_id} for customer {customer_id}")
+            logger.info(f"Created new {channel} conversation {conversation_id} for database customer {database_customer_id}")
         
         # Store customer message
         customer_message = MessageCreate(
