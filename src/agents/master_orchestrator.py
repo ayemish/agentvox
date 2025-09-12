@@ -88,12 +88,15 @@ Respond with clear, actionable routing decisions."""
             
             # UNIFIED CONTEXT: Load cross-channel context for customer
             unified_context_summary = ""
+            database_customer_id = None
+            
+            # First get the actual database customer UUID from CRM Integration Agent
             if state.get("customer_id"):
                 try:
-                    logger.info(f"Loading unified context for customer {state['customer_id']}")
-                    unified_context_summary = await self.context_manager.get_context_summary_for_ai(state["customer_id"])
-                    updates["unified_context"] = unified_context_summary
-                    logger.info("✅ Unified context loaded successfully")
+                    logger.info(f"Mapping GHL contact {state['customer_id']} to database customer")
+                    # This will happen after CRM agent enriches contact data
+                    # For now, skip unified context loading in first pass
+                    updates["unified_context"] = ""  # Will update after we have DB customer ID
                 except Exception as e:
                     logger.warning(f"⚠️ Failed to load unified context: {e}")
             

@@ -32,15 +32,18 @@ class UnifiedContextManager:
             # Try by ID first, then by phone if it's a GHL contact ID
             customer_result = db.client.table("customers").select("*").eq("id", customer_id).execute()
             
-            # If not found by ID, try finding by external identifiers in metadata
+            # If not found by UUID, search by CRM contact ID
             if not customer_result.data:
-                # Search by contact ID in CRM contacts or metadata
-                all_customers = db.client.table("customers").select("*").execute()
-                customer_result.data = [
-                    customer for customer in all_customers.data 
-                    if customer.get("metadata", {}).get("ghl_contact_id") == customer_id
-                    or customer.get("crm_contacts", {}).get("ghl") == customer_id
-                ]
+                # First try crm_contacts field (JSON contains CRM IDs)
+                crm_search = db.client.table("customers").select("*").contains("crm_contacts", {"ghl": customer_id}).execute()
+                
+                if crm_search.data:
+                    customer_result.data = crm_search.data
+                else:
+                    # Fallback: search by phone if customer_id looks like a phone
+                    if customer_id.startswith("+"):
+                        phone_search = db.client.table("customers").select("*").eq("phone", customer_id).execute()
+                        customer_result.data = phone_search.data
             
             if not customer_result.data:
                 logger.warning(f"Customer {customer_id} not found")
