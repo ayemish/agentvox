@@ -154,7 +154,7 @@ Analyze the customer message for contact information updates. Consider:
    - Name variations and preferences
    - Language-specific communication styles
 
-Use your AI intelligence to correctly identify what they want to change and extract it to the right field.
+Use your AI intelligence to correctly identify what they want to change and extract it to the right field."""
         
         messages = [
             SystemMessage(content=system_prompt),

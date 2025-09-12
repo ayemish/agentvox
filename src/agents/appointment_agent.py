@@ -655,33 +655,33 @@ Your tone should be:
             from ..core.crm_config import get_crm_config
             
             ghl_config = get_crm_config("ghl", self.client_id)
-            ghl_integration = GHLIntegration(ghl_config)
             
-            # Authenticate with GHL
-            logger.info(f"🔐 APPOINTMENT AGENT: Authenticating with GHL...")
-            auth_success = await ghl_integration.authenticate()
-            if not auth_success:
-                logger.error("❌ APPOINTMENT AGENT: Failed to authenticate with GHL for appointment lookup")
-                return []
-            
-            logger.info(f"✅ APPOINTMENT AGENT: GHL authentication successful")
-            
-            # Get real appointments from GHL
-            logger.info(f"📞 APPOINTMENT AGENT: Calling GHL API for appointments...")
-            appointments = await ghl_integration.get_contact_appointments(customer_id)
-            logger.info(f"📊 APPOINTMENT AGENT: Received {len(appointments)} appointments from GHL")
-            
-            if appointments:
-                logger.info(f"📋 APPOINTMENT AGENT: Sample appointment: {appointments[0]}")
+            # Use async context manager to ensure proper cleanup
+            async with GHLIntegration(ghl_config) as ghl_integration:
+                # Authenticate with GHL
+                logger.info(f"🔐 APPOINTMENT AGENT: Authenticating with GHL...")
+                auth_success = await ghl_integration.authenticate()
+                if not auth_success:
+                    logger.error("❌ APPOINTMENT AGENT: Failed to authenticate with GHL for appointment lookup")
+                    return []
                 
-                # Log each appointment for debugging
-                for i, apt in enumerate(appointments):
-                    logger.info(f"📝 APPOINTMENT AGENT: Appointment {i+1}: ID={apt.get('appointment_id', apt.get('id'))}, Status={apt.get('status', apt.get('appointmentStatus'))}, ScheduledTime={apt.get('scheduled_time', apt.get('startTime'))}")
-            else:
-                logger.warning(f"📭 APPOINTMENT AGENT: No appointments returned from GHL for contact {customer_id}")
-            
-            # Close GHL connection
-            await ghl_integration.close()
+                logger.info(f"✅ APPOINTMENT AGENT: GHL authentication successful")
+                
+                # Get real appointments from GHL
+                logger.info(f"📞 APPOINTMENT AGENT: Calling GHL API for appointments...")
+                appointments = await ghl_integration.get_contact_appointments(customer_id)
+                logger.info(f"📊 APPOINTMENT AGENT: Received {len(appointments)} appointments from GHL")
+                
+                if appointments:
+                    logger.info(f"📋 APPOINTMENT AGENT: Sample appointment: {appointments[0]}")
+                    
+                    # Log each appointment for debugging
+                    for i, apt in enumerate(appointments):
+                        logger.info(f"📝 APPOINTMENT AGENT: Appointment {i+1}: ID={apt.get('appointment_id', apt.get('id'))}, Status={apt.get('status', apt.get('appointmentStatus'))}, ScheduledTime={apt.get('scheduled_time', apt.get('startTime'))}")
+                else:
+                    logger.warning(f"📭 APPOINTMENT AGENT: No appointments returned from GHL for contact {customer_id}")
+                
+                # Session automatically closed by context manager
             
             # Apply response format filtering
             filtered_appointments = self._filter_appointments_by_format(appointments, response_format)

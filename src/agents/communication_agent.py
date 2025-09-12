@@ -677,11 +677,8 @@ If you need immediate assistance, please call us directly.
                 logger.error(f"Failed to deliver via {channel}: {e}")
                 results[channel] = {"status": "failed", "error": str(e)}
         
-        # Close GHL connection
-        try:
-            await self.crm_integration.close()
-        except:
-            pass  # Non-critical cleanup error
+        # Note: CRM integration session is reused across calls
+        # Close operation is handled at agent lifecycle end
         
         return results
 
@@ -729,8 +726,8 @@ If you need immediate assistance, please call us directly.
                     channel_metadata=channel_metadata
                 )
             
-            # Close GHL connection
-            await self.crm_integration.close()
+            # Note: CRM integration session is reused across calls
+            # Close operation is handled at agent lifecycle end
             
             logger.info(f"Successfully sent channel-aware response to contact {contact_id}")
             return {
@@ -1401,3 +1398,20 @@ If you need immediate assistance, please call us directly.
             "needs_more_info": False,
             "response": ""
         }
+    
+    async def cleanup(self):
+        """Cleanup resources when agent is shutting down"""
+        if self.crm_integration:
+            try:
+                await self.crm_integration.close()
+                logger.info("Communication agent CRM integration closed successfully")
+            except Exception as e:
+                logger.warning(f"Error closing CRM integration: {e}")
+    
+    async def __aenter__(self):
+        """Async context manager entry"""
+        return self
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        """Async context manager exit"""
+        await self.cleanup()
