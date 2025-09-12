@@ -242,16 +242,20 @@ Respond with clear, actionable routing decisions."""
         channel = state.get("channel", "")
         
         try:
+            # Load recent conversation history for context-aware analysis
+            conversation_history = await self._load_conversation_history(state)
+            
             ai_reasoning = get_ai_reasoning()
             
-            # Use the ONE comprehensive analysis tool
+            # Use the ONE comprehensive analysis tool with conversation history
             analysis = await ai_reasoning.analyze_message(
                 message=message,
                 context={
-                    "conversation_history": state.get("conversation_context", []),
+                    "conversation_history": conversation_history,
                     "customer_data": state.get("customer_data", {}),
                     "industry": state.get("industry", "general"),
-                    "channel": channel
+                    "channel": channel,
+                    "recent_context": state.get("conversation_context", [])
                 },
                 response_format=ResponseFormat.STANDARD  # Balanced detail level
             )
@@ -518,3 +522,71 @@ Respond with clear, actionable routing decisions."""
             return "moderate"
         
         return "simple"
+    
+    async def _load_conversation_history(self, state: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Load recent conversation history for context-aware AI reasoning"""
+        try:
+            # Get customer identifier
+            customer_id = state.get("customer_id")
+            customer_phone = state.get("customer_phone", state.get("phone"))
+            
+            if not customer_id and not customer_phone:
+                logger.warning("No customer identifier for conversation history loading")
+                return []
+            
+            # Try to get conversation history from database
+            from ..database.client_mvp import get_mvp_database
+            
+            db = await get_mvp_database()
+            
+            # First try to find customer by phone if we don't have customer_id
+            if not customer_id and customer_phone:
+                # Clean phone number (remove +1 if present)
+                clean_phone = customer_phone.replace("+1", "").replace(" ", "").replace("-", "")
+                customer = await db.get_customer_by_phone("plumbing", clean_phone)
+                if customer:
+                    customer_id = str(customer.id)
+            
+            if not customer_id:
+                logger.info("Customer not found in database, using empty conversation history")
+                return []
+            
+            # Get recent conversations for this customer
+            conversations = await db.get_customer_conversations(
+                customer_id=customer_id,
+                channel=state.get("channel"),
+                limit=3  # Last 3 conversations for context
+            )
+            
+            if not conversations:
+                logger.info(f"No conversation history found for customer {customer_id}")
+                return []
+            
+            # Get messages for the most recent conversation
+            latest_conversation = conversations[0]
+            messages = await db.get_conversation_messages(
+                conversation_id=latest_conversation.id,
+                limit=10  # Last 10 messages for context
+            )
+            
+            if not messages:
+                logger.info(f"No messages found for conversation {latest_conversation.id}")
+                return []
+            
+            # Format messages for AI reasoning context
+            conversation_history = []
+            for message in messages:
+                conversation_history.append({
+                    "timestamp": message.created_at.isoformat(),
+                    "direction": message.direction,
+                    "sender": message.sender_type,
+                    "content": message.content,
+                    "content_type": message.content_type
+                })
+            
+            logger.info(f"Loaded {len(conversation_history)} messages from conversation history for customer {customer_id}")
+            return conversation_history
+            
+        except Exception as e:
+            logger.error(f"Failed to load conversation history: {e}")
+            return []

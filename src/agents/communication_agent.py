@@ -1070,7 +1070,16 @@ If you need immediate assistance, please call us directly.
             ]
             
             # Use AI to understand address update requests contextually
-            if any(phrase in message_lower for phrase in address_phrases_with_data + address_update_requests):
+            should_check_address = any(phrase in message_lower for phrase in address_phrases_with_data + address_update_requests)
+            
+            # Also check if message looks like a raw address (street number + street name)
+            # Pattern: starts with number, contains "drive", "street", "ave", etc.
+            address_pattern = r'^\d+\s+\w+.*(?:drive|dr|street|st|avenue|ave|road|rd|lane|ln|way|blvd|boulevard|circle|cir|court|ct|place|pl)'
+            if not should_check_address and re.match(address_pattern, message.strip(), re.IGNORECASE):
+                should_check_address = True
+                logger.info(f"Detected raw address pattern in message: {message[:50]}...")
+            
+            if should_check_address:
                 address_update = await self._ai_parse_address_update(message, current_contact)
                 if address_update:
                     if address_update.get("needs_more_info"):
