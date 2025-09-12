@@ -7,7 +7,6 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 import asyncio
 
-from twilio.rest import Client
 from ...core.config import get_settings
 from ...core.multilingual_state import (
     MultilingualAgentState, CustomerProfile, CRMSystem, CRMOperation,
@@ -205,40 +204,60 @@ class IntegrationOrchestratorAgent:
         return results
     
     async def _send_sms(self, response: MultilingualResponse, customer_id: str) -> bool:
-        """Send SMS via Twilio integration"""
-        try:
-            # Use the imported get_settings function
-            settings = get_settings()
-            twilio_client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
-            
-            # Extract phone number from customer ID (assuming phone-based ID)
-            phone = customer_id.replace("+1", "").replace("-", "").replace("(", "").replace(")", "").replace(" ", "")
-            
-            # Send SMS via Twilio
-            message = twilio_client.messages.create(
-                body=response.content,
-                from_=settings.twilio_phone_number,
-                to=f"+{phone}"
-            )
-            
-            logger.info(f"SMS sent successfully: {message.sid}")
-            return True
-            
-        except Exception as e:
-            logger.error(f"SMS sending failed: {e}")
-            return False
+        """Send SMS via GoHighLevel integration"""
+        return await self._send_ghl_message(response, customer_id, "SMS")
     
     async def _send_email(self, response: MultilingualResponse, customer_id: str) -> bool:
-        """Send email (future implementation)"""
-        logger.info("📧 Email sending - not yet implemented")
-        # TODO: Implement email service integration
-        return False
+        """Send email via GoHighLevel integration"""
+        return await self._send_ghl_message(response, customer_id, "Email")
     
     async def _make_voice_call(self, response: MultilingualResponse, customer_id: str) -> bool:
         """Make voice call via VAPI (future implementation)"""
         logger.info("📞 Voice call - not yet implemented")
         # TODO: Implement VAPI outbound call integration
         return False
+    
+    async def _send_ghl_message(self, response: MultilingualResponse, customer_id: str, channel: str) -> bool:
+        """Universal message sender via GoHighLevel for all channels"""
+        try:
+            from ...integrations.ghl_integration import GHLIntegration
+            from ...core.crm_config import get_crm_config
+            
+            # Get GHL configuration
+            ghl_config = get_crm_config("ghl", "tennessee_standard")
+            ghl = GHLIntegration(ghl_config)
+            await ghl.authenticate()
+            
+            # Map channel names to GHL channel types
+            ghl_channel_map = {
+                "SMS": "SMS",
+                "Email": "Email", 
+                "VOICE": "Call",
+                "WEBSITE_CHAT": "GMB",  # Website chat through GMB
+                "FACEBOOK_DM": "FB",
+                "INSTAGRAM_DM": "IG",
+                "WEBCHAT": "GMB"
+            }
+            
+            ghl_channel = ghl_channel_map.get(channel.upper(), "SMS")
+            
+            # Send message via GHL
+            result = await ghl.send_message(
+                contact_id=customer_id,
+                message=response.content,
+                channel=ghl_channel
+            )
+            
+            if result and result.get("success"):
+                logger.info(f"GHL {channel} sent successfully to contact {customer_id}")
+                return True
+            else:
+                logger.error(f"GHL {channel} failed: {result}")
+                return False
+            
+        except Exception as e:
+            logger.error(f"GHL {channel} sending failed: {e}")
+            return False
     
     async def _update_database(self, state: MultilingualAgentState) -> Dict[str, Any]:
         """Update Supabase database with conversation results"""
@@ -255,15 +274,29 @@ class IntegrationOrchestratorAgent:
             detected_language = state.get("language_detection")
             agent_flow = ["language_intelligence", "customer_intelligence", "response_generation", "integration_orchestrator"]
             
+            # Safely extract language info
+            if detected_language and hasattr(detected_language, 'detected_language'):
+                conv_language = detected_language.detected_language.value
+                lang_confidence = detected_language.confidence
+                cultural_markers = getattr(detected_language, 'cultural_markers', [])
+            elif isinstance(detected_language, dict):
+                conv_language = detected_language.get("detected_language", "en")
+                lang_confidence = detected_language.get("confidence", 1.0)
+                cultural_markers = detected_language.get("cultural_markers", [])
+            else:
+                conv_language = "en"
+                lang_confidence = 1.0
+                cultural_markers = []
+            
             # Try with new multilingual columns, fall back to context if columns don't exist
             try:
                 conversation_data = ConversationCreate(
                     customer_id=customer_id,
                     channel=state["channel"],
-                    conversation_language=detected_language.detected_language.value if detected_language else "en",
-                    language_confidence=detected_language.confidence if detected_language else 1.0,
+                    conversation_language=conv_language,
+                    language_confidence=lang_confidence,
                     agent_flow_path=agent_flow,
-                    cultural_adaptations=detected_language.cultural_markers if detected_language else [],
+                    cultural_adaptations=cultural_markers,
                     context={
                         "crm_operations": len(state.get("crm_operations", [])),
                         "errors": state.get("errors", []),
@@ -277,10 +310,10 @@ class IntegrationOrchestratorAgent:
                     customer_id=customer_id,
                     channel=state["channel"],
                     context={
-                        "conversation_language": detected_language.detected_language.value if detected_language else "en",
-                        "language_confidence": detected_language.confidence if detected_language else 1.0,
+                        "conversation_language": conv_language,
+                        "language_confidence": lang_confidence,
                         "agent_flow_path": agent_flow,
-                        "cultural_adaptations": detected_language.cultural_markers if detected_language else [],
+                        "cultural_adaptations": cultural_markers,
                         "crm_operations": len(state.get("crm_operations", [])),
                         "errors": state.get("errors", []),
                         "optimal_system_version": "v1.0"
@@ -306,7 +339,7 @@ class IntegrationOrchestratorAgent:
                     direction="inbound",
                     sender_type="customer",
                     content=message_content,
-                    language=detected_language.detected_language.value if detected_language else "en",
+                    language=conv_language,
                     intent_detected=intent_analysis.primary_intent.value if intent_analysis else None,
                     sentiment_score=getattr(intent_analysis, 'sentiment_score', None) if intent_analysis else None,
                     processed_by_agent="language_intelligence",
@@ -327,7 +360,7 @@ class IntegrationOrchestratorAgent:
                     processed_by_agent="language_intelligence",
                     channel_metadata={
                         "processed_by_optimal_agents": True,
-                        "language": detected_language.detected_language.value if detected_language else "en",
+                        "language": conv_language,
                         "intent_detected": intent_analysis.primary_intent.value if intent_analysis else None,
                         "sentiment_score": getattr(intent_analysis, 'sentiment_score', None) if intent_analysis else None,
                         "urgency_level": intent_analysis.urgency_level.value if intent_analysis else "standard",

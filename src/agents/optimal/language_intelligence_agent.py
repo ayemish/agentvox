@@ -65,7 +65,7 @@ class LanguageIntelligenceAgent:
                 message.confidence = language_analysis["confidence"]
             
             # Step 4: Update state
-            state["language_detection"] = language_analysis["all_languages"]
+            state["language_detection"] = language_analysis
             state["intent_analysis"] = intent_analysis
             
             # Step 5: Determine next agent
@@ -123,17 +123,19 @@ Pay special attention to:
         
         try:
             # Use structured output for language detection
-            from pydantic import BaseModel
+            from pydantic import BaseModel, Field
             from typing import List
             
             class LanguageDetection(BaseModel):
-                detected_language: str
-                confidence: float
-                all_languages: Dict[str, float]
-                cultural_markers: List[str]
-                urgency_indicators: List[str]
-                formality_level: str
-                requires_cultural_sensitivity: bool
+                class Config:
+                    extra = "forbid"  # This sets additionalProperties: false
+                
+                detected_language: str = Field(..., description="ISO language code (e.g., en, es, ru)")
+                confidence: float = Field(..., description="Detection confidence 0.0-1.0", ge=0.0, le=1.0)
+                cultural_markers: List[str] = Field(default_factory=list, description="Cultural patterns detected")
+                urgency_indicators: List[str] = Field(default_factory=list, description="Urgency markers found")
+                formality_level: str = Field(..., description="formal, informal, or neutral")
+                requires_cultural_sensitivity: bool = Field(..., description="Needs cultural adaptation")
                 
             structured_llm = self.llm.with_structured_output(LanguageDetection)
             result = await structured_llm.ainvoke(messages)
@@ -141,7 +143,6 @@ Pay special attention to:
             return {
                 "detected_language": SupportedLanguage(result.detected_language),
                 "confidence": result.confidence,
-                "all_languages": result.all_languages,
                 "cultural_markers": result.cultural_markers,
                 "urgency_indicators": result.urgency_indicators,
                 "formality_level": result.formality_level,
@@ -154,7 +155,6 @@ Pay special attention to:
             return {
                 "detected_language": SupportedLanguage.ENGLISH,
                 "confidence": 0.5,
-                "all_languages": {"en": 0.5},
                 "cultural_markers": [],
                 "urgency_indicators": [],
                 "formality_level": "neutral",
@@ -206,17 +206,19 @@ Analyze the message for:
         ]
         
         try:
-            from pydantic import BaseModel
+            from pydantic import BaseModel, Field
             from typing import List
             
             class IntentAnalysis(BaseModel):
-                primary_intent: str
-                confidence: float
-                secondary_intents: List[str]
-                urgency_level: str
-                cultural_context: Dict[str, Any]
-                requires_interpreter: bool
-                industry_specific_notes: str
+                class Config:
+                    extra = "forbid"  # This sets additionalProperties: false
+                
+                primary_intent: str = Field(..., description="Main customer intent")
+                confidence: float = Field(..., description="Confidence 0.0-1.0", ge=0.0, le=1.0)
+                secondary_intents: List[str] = Field(default_factory=list, description="Additional intents detected")
+                urgency_level: str = Field(..., description="low, medium, high, or emergency")
+                requires_interpreter: bool = Field(..., description="Needs human interpreter")
+                industry_specific_notes: str = Field(..., description="Industry context notes")
                 
             structured_llm = self.llm.with_structured_output(IntentAnalysis)
             result = await structured_llm.ainvoke(messages)
@@ -226,7 +228,7 @@ Analyze the message for:
                 confidence=result.confidence,
                 secondary_intents=[IntentType(intent) for intent in result.secondary_intents],
                 detected_language=language,
-                cultural_nuances=result.cultural_context,
+                cultural_nuances={},  # Empty since we removed cultural_context
                 industry_specific_data={"notes": result.industry_specific_notes},
                 requires_interpreter=result.requires_interpreter
             )
