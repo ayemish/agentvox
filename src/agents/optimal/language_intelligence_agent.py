@@ -122,33 +122,28 @@ Pay special attention to:
         ]
         
         try:
-            # Use regular LLM call instead of structured output to avoid schema issues
-            result = await self.llm.ainvoke(messages)
+            # Use structured output with proper schema - try with corrected Pydantic model
+            from pydantic import BaseModel, Field
+            from typing import List
             
-            # Simple language detection fallback
-            message_lower = message.lower()
+            class LanguageDetection(BaseModel):
+                detected_language: str = Field(description="ISO language code (e.g., en, es, ru)")
+                confidence: float = Field(description="Detection confidence 0.0-1.0")
+                cultural_markers: List[str] = Field(description="Cultural patterns detected")
+                urgency_indicators: List[str] = Field(description="Urgency markers found")
+                formality_level: str = Field(description="formal, informal, or neutral")
+                requires_cultural_sensitivity: bool = Field(description="Needs cultural adaptation")
             
-            # Basic language detection patterns
-            if any(word in message_lower for word in ['hola', 'gracias', 'por favor', 'necesito', 'ayuda']):
-                detected_lang = SupportedLanguage.SPANISH
-                confidence = 0.8
-            elif any(word in message_lower for word in ['bonjour', 'merci', 'oui', 'non', 'aidez']):
-                detected_lang = SupportedLanguage.FRENCH
-                confidence = 0.8
-            elif any(word in message_lower for word in ['привет', 'спасибо', 'да', 'нет', 'помощь']):
-                detected_lang = SupportedLanguage.RUSSIAN
-                confidence = 0.8
-            else:
-                detected_lang = SupportedLanguage.ENGLISH
-                confidence = 0.9
+            structured_llm = self.llm.with_structured_output(LanguageDetection)
+            result = await structured_llm.ainvoke(messages)
             
             return {
-                "detected_language": detected_lang,
-                "confidence": confidence,
-                "cultural_markers": [],
-                "urgency_indicators": ["urgent", "emergency"] if any(word in message_lower for word in ['urgent', 'emergency', 'asap', 'now', 'help']) else [],
-                "formality_level": "neutral",
-                "requires_cultural_sensitivity": detected_lang != SupportedLanguage.ENGLISH
+                "detected_language": SupportedLanguage(result.detected_language),
+                "confidence": result.confidence,
+                "cultural_markers": result.cultural_markers,
+                "urgency_indicators": result.urgency_indicators,
+                "formality_level": result.formality_level,
+                "requires_cultural_sensitivity": result.requires_cultural_sensitivity
             }
             
         except Exception as e:
@@ -208,42 +203,38 @@ Analyze the message for:
         ]
         
         try:
-            # Use regular LLM call instead of structured output to avoid schema issues
-            result = await self.llm.ainvoke(messages)
+            # Use structured output with proper schema
+            from pydantic import BaseModel, Field
+            from typing import List
             
-            # Simple intent detection based on keywords
-            message_lower = message.lower()
+            class IntentAnalysis(BaseModel):
+                primary_intent: str = Field(description="Main customer intent")
+                confidence: float = Field(description="Confidence 0.0-1.0")
+                secondary_intents: List[str] = Field(description="Additional intents detected")
+                urgency_level: str = Field(description="low, medium, high, or emergency")
+                requires_interpreter: bool = Field(description="Needs human interpreter")
+                industry_specific_notes: str = Field(description="Industry context notes")
+                
+            structured_llm = self.llm.with_structured_output(IntentAnalysis)
+            result = await structured_llm.ainvoke(messages)
             
-            # Detect primary intent
-            if any(word in message_lower for word in ['appointment', 'schedule', 'book', 'meeting']):
-                primary_intent = IntentType.APPOINTMENT_BOOKING
-                confidence = 0.8
-            elif any(word in message_lower for word in ['emergency', 'urgent', 'asap', 'now', 'help me']):
-                primary_intent = IntentType.EMERGENCY_DISPATCH
-                confidence = 0.9
-            elif any(word in message_lower for word in ['address', 'phone', 'email', 'update', 'change']):
-                primary_intent = IntentType.CONTACT_INFO_UPDATE
-                confidence = 0.7
-            else:
-                primary_intent = IntentType.GENERAL_INQUIRY
-                confidence = 0.6
-            
-            # Detect urgency level
-            if any(word in message_lower for word in ['emergency', 'urgent']):
-                urgency_level = UrgencyLevel.EMERGENCY
-            elif any(word in message_lower for word in ['asap', 'soon', 'quickly']):
-                urgency_level = UrgencyLevel.URGENT
-            else:
-                urgency_level = UrgencyLevel.STANDARD
+            # Map urgency level string to UrgencyLevel enum
+            urgency_map = {
+                "low": UrgencyLevel.LOW,
+                "medium": UrgencyLevel.STANDARD,
+                "high": UrgencyLevel.URGENT,
+                "emergency": UrgencyLevel.EMERGENCY
+            }
+            urgency_level = urgency_map.get(result.urgency_level.lower(), UrgencyLevel.STANDARD)
             
             return MultilingualIntent(
-                primary_intent=primary_intent,
-                confidence=confidence,
-                secondary_intents=[],
+                primary_intent=IntentType(result.primary_intent),
+                confidence=result.confidence,
+                secondary_intents=[IntentType(intent) for intent in result.secondary_intents if intent],
                 detected_language=language,
                 cultural_nuances={},
-                industry_specific_data={"notes": f"Simple keyword-based detection for {industry}"},
-                requires_interpreter=(language != SupportedLanguage.ENGLISH),
+                industry_specific_data={"notes": result.industry_specific_notes},
+                requires_interpreter=result.requires_interpreter,
                 urgency_level=urgency_level
             )
             
