@@ -12,7 +12,7 @@ from uuid import UUID
 
 from ..database.client_mvp import get_mvp_database
 from ..database.models_mvp import CustomerUpdate
-from ..core.ai_reasoning import get_ai_reasoning
+from ..core.ai_reasoning import get_ai_reasoning, ResponseFormat
 
 logger = logging.getLogger(__name__)
 
@@ -282,7 +282,7 @@ class UnifiedContextManager:
             ai_response = await self.ai_reasoning.analyze_message(
                 message=f"Context update request: {interaction_summary['message']}", 
                 context={"current_context": current_context, "new_interaction": interaction_summary},
-                response_format="json"
+                response_format=ResponseFormat.JSON
             )
             
             # For now, use fallback update until AI integration is properly configured
@@ -406,7 +406,7 @@ class UnifiedContextManager:
                     "conversations": conv_summaries,
                     "messages": recent_messages
                 },
-                response_format="json"
+                response_format=ResponseFormat.JSON
             )
             
             # Parse and apply AI response

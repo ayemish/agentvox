@@ -213,7 +213,7 @@ class StatePersistenceService:
             else:
                 # Create new conversation
                 conversation_data = ConversationCreate(
-                    customer_id=customer_id,
+                    customer_id=str(customer_id),
                     session_id=uuid4(),  # Create new session ID
                     channel=channel,
                     external_conversation_id=external_conversation_id,
