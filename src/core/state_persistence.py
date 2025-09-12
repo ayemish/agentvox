@@ -189,15 +189,10 @@ class StatePersistenceService:
             if existing_conversation:
                 # Update existing conversation
                 update_data = ConversationUpdate(
-                    last_activity=datetime.utcnow(),
-                    message_count=(existing_conversation.message_count or 0) + 1,
-                    current_status=self._determine_conversation_status(state),
-                    priority_level=state.get("priority_level", 2),
-                    urgency_detected=state.get("priority_level", 0) >= 4,
-                    sentiment_overall=state.get("sentiment", "neutral"),
-                    ai_confidence_score=state.get("confidence", 0.8),
-                    metadata={
-                        **existing_conversation.metadata,
+                    urgency_level=self._determine_urgency_level(state),
+                    current_phase=state.get("current_phase"),
+                    context={
+                        **existing_conversation.context,
                         "last_message": state.get("current_message", ""),
                         "agents_involved": state.get("agents_involved", []),
                         "last_state_update": datetime.utcnow().isoformat()
@@ -218,15 +213,9 @@ class StatePersistenceService:
                     channel=channel,
                     external_conversation_id=external_conversation_id,
                     started_at=datetime.utcnow(),
-                    last_activity=datetime.utcnow(),
-                    current_status=self._determine_conversation_status(state),
-                    message_count=1,
-                    priority_level=state.get("priority_level", 2),
-                    urgency_detected=state.get("priority_level", 0) >= 4,
-                    sentiment_overall=state.get("sentiment", "neutral"),
-                    ai_confidence_score=state.get("confidence", 0.8),
-                    industry_context=state.get("industry_name", "plumbing"),
-                    metadata={
+                    urgency_level=self._determine_urgency_level(state),
+                    current_phase=state.get("current_phase"),
+                    context={
                         "first_message": state.get("current_message", ""),
                         "agents_involved": state.get("agents_involved", []),
                         "request_id": state.get("request_id"),
@@ -241,6 +230,16 @@ class StatePersistenceService:
         except Exception as e:
             logger.error(f"Failed to save conversation: {e}")
             return None
+    
+    def _determine_urgency_level(self, state: Dict[str, Any]) -> str:
+        """Determine urgency level from state"""
+        priority = state.get("priority_level", 2)
+        if priority >= 4:
+            return "high"
+        elif priority >= 3:
+            return "medium"
+        else:
+            return "standard"
     
     def _determine_conversation_status(self, state: AgentState) -> str:
         """Determine conversation status from agent state"""

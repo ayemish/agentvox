@@ -412,7 +412,16 @@ class UnifiedContextManager:
             # Parse and apply AI response
             import json
             try:
-                ai_summary = json.loads(ai_response)
+                # Handle different response formats
+                if isinstance(ai_response, dict):
+                    ai_summary = ai_response
+                elif isinstance(ai_response, str):
+                    ai_summary = json.loads(ai_response)
+                else:
+                    # Try to extract content if it's a complex object
+                    ai_summary = getattr(ai_response, 'content', str(ai_response))
+                    if isinstance(ai_summary, str):
+                        ai_summary = json.loads(ai_summary)
                 
                 initial_context.update({
                     "summary": ai_summary.get("summary", initial_context.get("summary", "")),
@@ -422,8 +431,8 @@ class UnifiedContextManager:
                 
                 return initial_context
                 
-            except json.JSONDecodeError:
-                logger.warning("AI initial summary was not valid JSON")
+            except (json.JSONDecodeError, TypeError, AttributeError) as e:
+                logger.warning(f"AI initial summary parsing failed: {e}. Using fallback.")
                 return initial_context
                 
         except Exception as e:
