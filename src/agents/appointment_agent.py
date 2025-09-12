@@ -246,7 +246,40 @@ Your tone should be:
     ) -> Dict[str, Any]:
         """Handle new appointment booking"""
         
-        # Get available slots
+        # Use Fast Function Handler for real GHL appointment slots
+        try:
+            from ..services.vapi.fast_function_handlers import FastFunctionHandlers
+            handler = FastFunctionHandlers()
+            
+            # Get customer phone for appointment booking
+            customer_phone = state.get("contact_data", {}).get("phone", "")
+            if not customer_phone:
+                # Try to get from webhook data
+                customer_phone = state.get("webhook_data", {}).get("phone", "")
+            
+            if customer_phone:
+                # Use Fast Function Handler to get real available slots
+                slots_result = await handler.handle_get_free_slots_fast(
+                    {"phone": customer_phone, "service_type": request.get("service_type", "consultation")}, 
+                    "appointment-booking"
+                )
+                
+                if slots_result.get("success") and slots_result.get("slots"):
+                    available_slots = slots_result["slots"][:3]  # Top 3 options
+                    
+                    return {
+                        "success": True,
+                        "message": f"I found available {request['service_type']} appointments. Here are your options:",
+                        "suggested_slots": available_slots,
+                        "service_details": self.service_types.get(request["service_type"], {}),
+                        "requires_confirmation": True,
+                        "fast_handler_available": True
+                    }
+            
+        except Exception as e:
+            logger.warning(f"Fast Function Handler booking failed, falling back to basic logic: {e}")
+        
+        # Fallback: Get available slots using basic logic
         available_slots = await self._get_available_slots(
             request.get("service_type", "consultation"),
             request.get("preferred_dates", []),

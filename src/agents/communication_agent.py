@@ -1097,11 +1097,30 @@ If you need immediate assistance, please call us directly.
                     from ..services.vapi.fast_function_handlers import FastFunctionHandlers
                     handler = FastFunctionHandlers()
                     
-                    # Add phone to updates for lookup
-                    updates["phone"] = contact["phone"]
+                    # Map AI parsed fields to Fast Function Handler expected fields
+                    mapped_updates = {}
+                    field_mapping = {
+                        "address1": "address",           # Map address1 → address
+                        "postalCode": "postal_code",     # Map postalCode → postal_code  
+                        "city": "city",                  # Direct mapping
+                        "state": "state",                # Direct mapping
+                        "firstName": "first_name",       # Map firstName → first_name
+                        "lastName": "last_name",         # Map lastName → last_name
+                        "email": "email",                # Direct mapping
+                        "phone": "new_phone"             # Map phone → new_phone (avoid conflict with lookup phone)
+                    }
+                    
+                    for ai_field, handler_field in field_mapping.items():
+                        if ai_field in updates:
+                            mapped_updates[handler_field] = updates[ai_field]
+                    
+                    # Add phone for lookup (separate from update phone)
+                    mapped_updates["phone"] = contact["phone"]
+                    
+                    logger.info(f"Mapped contact updates: {mapped_updates}")
                     
                     # Call the update function
-                    result = await handler.handle_update_contact_info_fast(updates, "sms-update")
+                    result = await handler.handle_update_contact_info_fast(mapped_updates, "sms-update")
                     
                     if result.get("success"):
                         # Create a more natural response for address updates
