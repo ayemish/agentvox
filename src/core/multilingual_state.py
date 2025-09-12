@@ -181,7 +181,7 @@ class MultilingualIntent(BaseModel):
     detected_language: SupportedLanguage
     cultural_nuances: Dict[str, Any] = Field(default_factory=dict)
     urgency_cultural_context: Optional[str] = None  # "Hispanic cultures often express urgency differently"
-    urgency_level: UrgencyLevel = Field(default=UrgencyLevel.STANDARD)
+    urgency_level: UrgencyLevel = Field(default=UrgencyLevel.NORMAL)
     
     # Industry context
     industry_specific_data: Dict[str, Any] = Field(default_factory=dict)

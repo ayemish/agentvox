@@ -221,11 +221,11 @@ Analyze the message for:
             # Map urgency level string to UrgencyLevel enum
             urgency_map = {
                 "low": UrgencyLevel.LOW,
-                "medium": UrgencyLevel.STANDARD,
+                "medium": UrgencyLevel.NORMAL,
                 "high": UrgencyLevel.URGENT,
                 "emergency": UrgencyLevel.EMERGENCY
             }
-            urgency_level = urgency_map.get(result.urgency_level.lower(), UrgencyLevel.STANDARD)
+            urgency_level = urgency_map.get(result.urgency_level.lower(), UrgencyLevel.NORMAL)
             
             return MultilingualIntent(
                 primary_intent=IntentType(result.primary_intent),
@@ -245,5 +245,5 @@ Analyze the message for:
                 confidence=0.5,
                 detected_language=language,
                 requires_interpreter=False,
-                urgency_level=UrgencyLevel.STANDARD
+                urgency_level=UrgencyLevel.NORMAL
             )
