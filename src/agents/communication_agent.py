@@ -1297,6 +1297,32 @@ If you need immediate assistance, please call us directly.
                 
             except json.JSONDecodeError:
                 logger.warning(f"Could not parse AI address response as JSON: {ai_response}")
+                
+                # Try to extract JSON from markdown code blocks
+                import re
+                json_match = re.search(r'```json\s*(\{.*?\})\s*```', ai_response, re.DOTALL)
+                if json_match:
+                    try:
+                        result = json.loads(json_match.group(1))
+                        logger.info(f"Successfully parsed JSON from markdown: {result}")
+                        
+                        # Extract address components
+                        updates = {}
+                        if result.get("address1"):
+                            updates["address1"] = result["address1"]
+                        if result.get("city"):
+                            updates["city"] = result["city"]
+                        if result.get("state"):
+                            updates["state"] = result["state"]
+                        if result.get("postalCode"):
+                            updates["postalCode"] = result["postalCode"]
+                        
+                        logger.info(f"AI parsed address update (from markdown): {updates}")
+                        return updates
+                        
+                    except json.JSONDecodeError as e:
+                        logger.error(f"Even markdown JSON extraction failed: {e}")
+                
                 # Fall back to asking for more info
                 return {
                     "needs_more_info": True,
