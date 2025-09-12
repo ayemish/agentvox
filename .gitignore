@@ -63,3 +63,27 @@ htmlcov/
 # Development artifacts
 scripts/clean_*.py
 scripts/run_all_tests.py
+
+# Database dumps and backups
+*.sql
+*.db
+*.sqlite3
+backup_*
+
+# Runtime logs and output
+app.log
+*.out
+nohup.out
+
+# Jupyter notebooks (if any)
+.ipynb_checkpoints/
+*.ipynb
+
+# Local configuration overrides
+config_local.py
+*_local.py
+
+# System and editor files
+*~
+*.bak
+.cache/
