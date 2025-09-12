@@ -203,22 +203,23 @@ class IntegrationOrchestratorAgent:
         return results
     
     async def _send_sms(self, response: MultilingualResponse, customer_id: str) -> bool:
-        """Send SMS via existing SMS service"""
+        """Send SMS via Twilio integration"""
         try:
-            from ...services.communication.sms_service import SMSService
-            
-            sms_service = SMSService()
+            settings = get_settings()
+            twilio_client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
             
             # Extract phone number from customer ID (assuming phone-based ID)
             phone = customer_id.replace("+1", "").replace("-", "").replace("(", "").replace(")", "").replace(" ", "")
             
-            result = await sms_service.send_sms(
-                to_phone=phone,
-                message=response.content,
-                from_phone=None  # Use default
+            # Send SMS via Twilio
+            message = twilio_client.messages.create(
+                body=response.content,
+                from_=settings.twilio_phone_number,
+                to=f"+{phone}"
             )
             
-            return result.get("success", False)
+            logger.info(f"SMS sent successfully: {message.sid}")
+            return True
             
         except Exception as e:
             logger.error(f"SMS sending failed: {e}")
@@ -246,7 +247,7 @@ class IntegrationOrchestratorAgent:
             persistence = StatePersistenceService()
             
             # Save current message and response
-            await persistence.save_conversation_turn(
+            await persistence.save_conversation_state(
                 customer_id=state["customer_id"],
                 inbound_message=state["current_message"].content,
                 outbound_responses=[r.content for r in state.get("responses_to_send", [])],

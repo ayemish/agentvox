@@ -173,26 +173,23 @@ async def process_ghl_message(state: Dict[str, Any]):
         # Process through optimal flow
         flow = get_optimal_langraph_flow()
         result = await flow.process_webhook({
-            "customer_id": state["customer_id"],
-            "message": state.get("current_message", ""),
+            "contact_id": state["customer_id"], 
+            "message": {"body": state.get("current_message", "")},
             "channel": state.get("channel", "sms"),
             "customer_data": state.get("customer_data", {}),
             "webhook_data": state.get("webhook_data", {})
         })
         
-        # Extract final state
-        final_state = result.get("state", initial_state)
-        
-        # Check if response was sent successfully
-        response_success = final_state.external_api_results.get("message_sent", False)
+        # Check if processing was successful
+        response_success = result.get("success", False)
         logger.info(f"GHL response handled by optimal agents: {response_success}")
         
         # Store conversation in Supabase (async) 
-        response_result = {"success": response_success, "message_id": final_state.external_api_results.get("message_id")}
+        response_result = {"success": response_success, "message_id": result.get("message_id")}
         await store_conversation_async(state, {
-            "response": {"content": final_state.final_response},
-            "contact_data": final_state.customer_profile,
-            "database_customer_id": final_state.customer_profile.database_id if final_state.customer_profile else None
+            "response": {"content": result.get("response_text", "")},
+            "contact_data": None,
+            "database_customer_id": result.get("customer_id")
         }, response_result)
         
     except Exception as e:
