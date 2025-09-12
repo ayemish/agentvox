@@ -1064,7 +1064,6 @@ If you need immediate assistance, please call us directly.
                         return address_update["response"]
                     else:
                         updates.update(address_update)
-                break
             
             
             # Use AI to parse any remaining contact updates (phone, email, name)
