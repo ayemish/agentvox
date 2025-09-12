@@ -271,19 +271,18 @@ class StatePersistenceService:
             if current_message:
                 customer_message_data = MessageCreate(
                     conversation_id=conversation_id,
+                    direction="inbound",
+                    sender_type="customer", 
                     content=current_message,
-                    message_type="inbound",
-                    channel=state.get("channel", "unknown"),
-                    sender_type="customer",
-                    ai_processed=True,
-                    sentiment=state.get("sentiment", "neutral"),
-                    intent_detected=state.get("intent", "general_inquiry"),
-                    urgency_level=state.get("priority_level", 2),
-                    metadata={
+                    content_type="text",
+                    channel_metadata={
                         "request_id": state.get("request_id"),
                         "agents_involved": state.get("agents_involved", []),
                         "processing_time": state.get("processing_time_ms", 0),
-                        "ai_reasoning": state.get("ai_reasoning", "")
+                        "ai_reasoning": state.get("ai_reasoning", ""),
+                        "channel": state.get("channel", "unknown"),
+                        "sentiment": state.get("sentiment", "neutral"),
+                        "intent_detected": state.get("intent", "general_inquiry")
                     }
                 )
                 
@@ -294,17 +293,16 @@ class StatePersistenceService:
             if response_message:
                 agent_message_data = MessageCreate(
                     conversation_id=conversation_id,
-                    content=response_message,
-                    message_type="outbound", 
-                    channel=state.get("response_channel", state.get("channel", "unknown")),
+                    direction="outbound",
                     sender_type="ai_agent",
-                    ai_generated=True,
-                    delivery_status="pending",
-                    metadata={
+                    content=response_message,
+                    content_type="text",
+                    channel_metadata={
                         "generating_agent": state.get("current_agent", "unknown"),
                         "communication_strategy": state.get("communication_strategy", {}),
                         "response_confidence": state.get("confidence", 0.8),
-                        "multi_channel": state.get("multi_channel_delivery", False)
+                        "multi_channel": state.get("multi_channel_delivery", False),
+                        "channel": state.get("response_channel", state.get("channel", "unknown"))
                     }
                 )
                 

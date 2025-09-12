@@ -279,12 +279,6 @@ class UnifiedContextManager:
             Return ONLY a JSON object with: summary, key_facts (array), preferences (object)
             """
             
-            ai_response = await self.ai_reasoning.analyze_message(
-                message=f"Context update request: {interaction_summary['message']}", 
-                context={"current_context": current_context, "new_interaction": interaction_summary},
-                response_format=ResponseFormat.JSON
-            )
-            
             # For now, use fallback update until AI integration is properly configured
             # The AI reasoning integration has complex response formats that need proper handling
             logger.info("Using fallback context update (AI integration being simplified)")
@@ -399,41 +393,10 @@ class UnifiedContextManager:
             Return ONLY a JSON object with: summary, key_facts (array), preferences (object)
             """
             
-            ai_response = await self.ai_reasoning.analyze_message(
-                message="Generate customer context summary",
-                context={
-                    "customer_data": customer_data,
-                    "conversations": conv_summaries,
-                    "messages": recent_messages
-                },
-                response_format=ResponseFormat.JSON
-            )
-            
-            # Parse and apply AI response
-            import json
-            try:
-                # Handle different response formats
-                if isinstance(ai_response, dict):
-                    ai_summary = ai_response
-                elif isinstance(ai_response, str):
-                    ai_summary = json.loads(ai_response)
-                else:
-                    # Try to extract content if it's a complex object
-                    ai_summary = getattr(ai_response, 'content', str(ai_response))
-                    if isinstance(ai_summary, str):
-                        ai_summary = json.loads(ai_summary)
-                
-                initial_context.update({
-                    "summary": ai_summary.get("summary", initial_context.get("summary", "")),
-                    "key_facts": ai_summary.get("key_facts", initial_context.get("key_facts", [])),
-                    "preferences": ai_summary.get("preferences", initial_context.get("preferences", {}))
-                })
-                
-                return initial_context
-                
-            except (json.JSONDecodeError, TypeError, AttributeError) as e:
-                logger.warning(f"AI initial summary parsing failed: {e}. Using fallback.")
-                return initial_context
+            # For now, skip AI summary generation and use the basic initial context
+            # The AI reasoning integration needs proper response format handling
+            logger.info("Using basic context initialization (AI summary generation disabled)")
+            return initial_context
                 
         except Exception as e:
             logger.error(f"AI initial summary generation failed: {e}")
