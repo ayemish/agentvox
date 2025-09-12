@@ -126,35 +126,49 @@ class DataOperationsAgent:
         
         llm = get_llm_for_agent("data_operations", temperature=0.1)
         
-        system_prompt = f"""You are a data extraction specialist for the {industry.value} industry.
+        system_prompt = f"""You are an AI data intelligence specialist for the {industry.value} industry.
 
 Language: {language.value}
 
-Extract contact information updates from the customer message. Look for:
+IMPORTANT: Use AI reasoning to understand what the customer wants to update, not just pattern matching.
 
-1. Contact Information:
-   - Phone numbers
-   - Email addresses  
-   - Name corrections
-   
-2. Address Information:
-   - Street address
-   - City, state, zip code
-   - Country (for international customers)
-   
-3. Preferences:
-   - Language preferences
-   - Communication preferences (SMS, email, voice)
-   - Appointment timing preferences
-   
-4. Emergency Contacts (for medical/legal industries):
-   - Emergency contact names and numbers
+Analyze the customer message for contact information updates. Consider:
 
-Be culturally sensitive to different address formats and naming conventions."""
+1. **Intent Understanding**: What is the customer actually trying to update?
+   - "Update my address to 123 Main St" → address1: "123 Main St"
+   - "My new zip is 12345" → postal_code: "12345" 
+   - "Change my email to john@example.com" → email: "john@example.com"
+
+2. **Address Intelligence**: 
+   - Understand complete addresses vs. partial updates
+   - Recognize street addresses, apartment numbers, cities, states, zip codes
+   - Don't mix up address components (zip codes are NOT addresses)
+
+3. **Context Awareness**:
+   - If they say "my new address is X", extract the FULL address
+   - If they say "change my zip to Y", only update postal_code
+   - If they provide multiple pieces, extract each appropriately
+
+4. **Cultural Considerations**:
+   - Different address formats (US, international)
+   - Name variations and preferences
+   - Language-specific communication styles
+
+Use your AI intelligence to correctly identify what they want to change and extract it to the right field.
         
         messages = [
             SystemMessage(content=system_prompt),
-            HumanMessage(content=f"Customer message: '{message}'\n\nExtract structured data updates.")
+            HumanMessage(content=f"""Customer message: "{message}"
+
+Use your AI intelligence to understand what the customer wants to update. 
+
+Key questions to consider:
+- What specific information are they providing?
+- Which contact field does this information belong to?
+- Are they updating one field or multiple fields?
+- Is this a complete replacement or partial update?
+
+Extract the updates to the appropriate structured fields.""")
         ]
         
         try:
