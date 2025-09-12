@@ -245,7 +245,7 @@ class IntegrationOrchestratorAgent:
             result = await ghl.send_message(
                 contact_id=customer_id,
                 message=response.content,
-                channel=ghl_channel
+                channel_type=ghl_channel
             )
             
             if result and result.get("success"):
