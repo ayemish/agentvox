@@ -7,8 +7,8 @@ import asyncio
 import sys
 from pathlib import Path
 
-# Add the src directory to the Python path
-sys.path.insert(0, str(Path(__file__).parent))
+# Add the project root directory to the Python path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 async def test_client_ai_configuration():
     """Test that client-specific AI models and settings are loaded correctly"""
