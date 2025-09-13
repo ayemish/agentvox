@@ -11,12 +11,12 @@ from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 
 from .multilingual_state import MultilingualAgentState, MultilingualMessage, Channel, MessageDirection, SupportedLanguage
-from ..agents.optimal.language_intelligence_agent import LanguageIntelligenceAgent
-from ..agents.optimal.customer_intelligence_agent import CustomerIntelligenceAgent
-from ..agents.optimal.appointment_intelligence_agent import AppointmentIntelligenceAgent
-from ..agents.optimal.data_operations_agent import DataOperationsAgent
-from ..agents.optimal.response_generation_agent import ResponseGenerationAgent
-from ..agents.optimal.integration_orchestrator_agent import IntegrationOrchestratorAgent
+from ..agents.language_intelligence_agent import LanguageIntelligenceAgent
+from ..agents.customer_intelligence_agent import CustomerIntelligenceAgent
+from ..agents.appointment_intelligence_agent import AppointmentIntelligenceAgent
+from ..agents.data_operations_agent import DataOperationsAgent
+from ..agents.response_generation_agent import ResponseGenerationAgent
+from ..agents.integration_orchestrator_agent import IntegrationOrchestratorAgent
 
 logger = logging.getLogger(__name__)
 
