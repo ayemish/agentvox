@@ -376,9 +376,12 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         analysis = message.get("analysis", {}) or webhook_data.get("analysis", {})
         structured_data = analysis.get("structuredData", {})
         
-        # Also try to get call ID from the data itself
-        if call_id == "unknown":
-            call_id = message.get("call", {}).get("id") or webhook_data.get("call", {}).get("id", call_id)
+        # Ensure we have the most reliable call ID from the data itself
+        actual_call_id = message.get("call", {}).get("id") or webhook_data.get("call", {}).get("id")
+        logger.info(f"🔍 Call ID debug - Param: {call_id}, Extracted: {actual_call_id}")
+        if actual_call_id:
+            call_id = actual_call_id
+        logger.info(f"🔍 Final call_id being used: {call_id}")
         
         # Extract customer information
         customer_info = structured_data.get("customer", {})
