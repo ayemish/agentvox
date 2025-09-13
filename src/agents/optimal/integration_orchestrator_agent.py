@@ -47,11 +47,20 @@ class IntegrationOrchestratorAgent:
             
             # 3. Process voice call records (transcript + summary notes)
             current_message = state.get("current_message")
+            logger.info(f"📞 Voice call check - Channel: {state.get('channel')}, Message type: {type(current_message)}")
+            if current_message:
+                logger.info(f"📞 Message has metadata: {hasattr(current_message, 'metadata')}")
+                if hasattr(current_message, 'metadata'):
+                    logger.info(f"📞 Metadata call_id: {current_message.metadata.get('call_id')}")
+            
             if (state.get("channel") == "voice" and 
                 current_message and 
                 hasattr(current_message, 'metadata') and 
                 current_message.metadata.get("call_id")):
+                logger.info(f"📞 Adding call record processing task for call_id: {current_message.metadata.get('call_id')}")
                 tasks.append(self._process_call_record(state))
+            else:
+                logger.warning(f"📞 Call record processing skipped - Channel: {state.get('channel')}, Message: {current_message is not None}, Has metadata: {hasattr(current_message, 'metadata') if current_message else False}")
             
             # 4. Update database
             tasks.append(self._update_database(state))

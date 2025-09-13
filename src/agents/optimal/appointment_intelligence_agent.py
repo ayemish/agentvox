@@ -232,19 +232,18 @@ Consider cultural preferences for {language.value}:
         
         if crm_system == CRMSystem.GOHIGHLEVEL:
             # Use existing Fast Function Handler
-            from ...services.vapi.fast_function_handlers import FastFunctionHandlers
-            handler = FastFunctionHandlers()
-            
-            # Mock availability check for now
-            return {
-                "slots_available": True,
-                "next_available": (datetime.now() + timedelta(days=1)).isoformat(),
-                "alternative_slots": [
-                    (datetime.now() + timedelta(days=1)).isoformat(),
-                    (datetime.now() + timedelta(days=2)).isoformat(),
-                    (datetime.now() + timedelta(days=3)).isoformat()
-                ]
-            }
+            from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
+            async with FastVAPIFunctionHandler() as handler:
+                # Mock availability check for now
+                return {
+                    "slots_available": True,
+                    "next_available": (datetime.now() + timedelta(days=1)).isoformat(),
+                    "alternative_slots": [
+                        (datetime.now() + timedelta(days=1)).isoformat(),
+                        (datetime.now() + timedelta(days=2)).isoformat(),
+                        (datetime.now() + timedelta(days=3)).isoformat()
+                    ]
+                }
         
         # Future: Boulevard and ServiceTitan availability checking
         return {"slots_available": True}
@@ -252,27 +251,26 @@ Consider cultural preferences for {language.value}:
     async def _book_via_ghl(self, appointment_request: Dict[str, Any], customer_profile: CustomerProfile) -> Dict[str, Any]:
         """Book appointment via GoHighLevel"""
         try:
-            from ...services.vapi.fast_function_handlers import FastFunctionHandlers
-            handler = FastFunctionHandlers()
-            
-            # Prepare booking parameters
-            booking_params = {
-                "phone": customer_profile.phone,
-                "service_type": appointment_request.get("service_type", "consultation"),
-                "preferred_date": appointment_request.get("preferred_date"),
-                "preferred_time": appointment_request.get("preferred_time"),
-                "notes": appointment_request.get("special_requirements", "")
-            }
-            
-            # Use existing appointment booking handler
-            result = await handler.handle_book_appointment_fast(booking_params, "appointment-booking")
-            
-            return {
-                "success": result.get("success", False),
-                "appointment_data": result.get("appointment", {}),
-                "confirmation_code": result.get("confirmation_id"),
-                "error": result.get("error")
-            }
+            from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
+            async with FastVAPIFunctionHandler() as handler:
+                # Prepare booking parameters
+                booking_params = {
+                    "phone": customer_profile.phone,
+                    "service_type": appointment_request.get("service_type", "consultation"),
+                    "preferred_date": appointment_request.get("preferred_date"),
+                    "preferred_time": appointment_request.get("preferred_time"),
+                    "notes": appointment_request.get("special_requirements", "")
+                }
+                
+                # Use existing appointment booking handler
+                result = await handler.handle_book_appointment_fast(booking_params, "appointment-booking")
+                
+                return {
+                    "success": result.get("success", False),
+                    "appointment_data": result.get("appointment", {}),
+                    "confirmation_code": result.get("confirmation_id"),
+                    "error": result.get("error")
+                }
             
         except Exception as e:
             logger.error(f"GHL booking failed: {e}")
