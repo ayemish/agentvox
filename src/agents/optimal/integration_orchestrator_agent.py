@@ -142,19 +142,18 @@ class IntegrationOrchestratorAgent:
                 
                 elif operation.operation_type == "create_appointment":
                     # Use existing Fast Function Handler
-                    from ...services.vapi.fast_function_handlers import FastFunctionHandlers
-                    handler = FastFunctionHandlers()
-                    
-                    booking_params = {
-                        "phone": operation.data.get("phone"),
-                        "service_type": operation.data.get("service_type", "consultation"),
-                        "preferred_date": operation.data.get("preferred_date"),
-                        "preferred_time": operation.data.get("preferred_time"),
-                        "notes": operation.data.get("notes", "")
-                    }
-                    
-                    result = await handler.handle_book_appointment_fast(booking_params, "appointment-booking")
-                    return result.get("success", False)
+                    from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
+                    async with FastVAPIFunctionHandler() as handler:
+                        booking_params = {
+                            "phone": operation.data.get("phone"),
+                            "service_type": operation.data.get("service_type", "consultation"),
+                            "preferred_date": operation.data.get("preferred_date"),
+                            "preferred_time": operation.data.get("preferred_time"),
+                            "notes": operation.data.get("notes", "")
+                        }
+                        
+                        result = await handler.handle_book_appointment_fast(booking_params, "appointment-booking")
+                        return result.get("success", False)
                 
                 elif operation.operation_type == "update_custom_fields":
                     contact_id = operation.data.get("contact_id")

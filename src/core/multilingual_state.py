@@ -140,6 +140,11 @@ class CustomerProfile(BaseModel):
             return f"Customer {self.phone}"
         else:
             return f"Customer {self.id}"
+    
+    @property
+    def ghl_contact_id(self) -> Optional[str]:
+        """Get GoHighLevel contact ID"""
+        return self.crm_contact_ids.get(CRMSystem.GOHIGHLEVEL)
 
 
 class MultilingualMessage(BaseModel):

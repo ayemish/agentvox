@@ -301,18 +301,27 @@ async def process_completed_call(call_id: str, transcript: str, summary: str, we
         # Extract phone number from webhook data
         phone_number = webhook_data.get("call", {}).get("customer", {}).get("number", "")
         
+        # Create proper MultilingualMessage object
+        from ...core.multilingual_state import MultilingualMessage, MessageDirection, Channel, SupportedLanguage
+        from datetime import datetime
+        
+        current_message = MultilingualMessage(
+            content=transcript,
+            detected_language=SupportedLanguage.ENGLISH,
+            direction=MessageDirection.INBOUND,
+            timestamp=datetime.now(),
+            channel=Channel.VOICE,
+            metadata={
+                "call_id": call_id,
+                "summary": summary
+            }
+        )
+        
         # Create initial state for optimal flow with all required fields
         initial_state = MultilingualAgentState({
             # Required fields
             'customer_id': f"phone_{phone_number.replace('+', '').replace('-', '')}",
-            'current_message': {
-                'content': transcript,
-                'direction': 'inbound',
-                'timestamp': '2025-01-01T12:00:00Z',
-                'channel': 'voice',
-                'language': 'unknown',
-                'metadata': {"call_id": call_id, "summary": summary}
-            },
+            'current_message': current_message,
             'channel': 'voice',
             
             # Optional fields with defaults
@@ -422,22 +431,28 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         from ...core.optimal_langraph_flow import get_optimal_langraph_flow
         from ...core.multilingual_state import MultilingualAgentState
         
+        # Create proper MultilingualMessage object
+        from ...core.multilingual_state import MultilingualMessage, MessageDirection, Channel, SupportedLanguage
+        from datetime import datetime
+        
+        current_message = MultilingualMessage(
+            content=transcript,
+            detected_language=SupportedLanguage.ENGLISH,
+            direction=MessageDirection.INBOUND,
+            timestamp=datetime.now(),
+            channel=Channel.VOICE,
+            metadata={
+                "call_id": call_id,
+                "summary": summary,
+                "structured_data": structured_data
+            }
+        )
+        
         # Create initial state for optimal flow with all required fields
         initial_state = MultilingualAgentState({
             # Required fields
             'customer_id': f"phone_{phone_number.replace('+', '').replace('-', '')}" if phone_number else f"call_{call_id}",
-            'current_message': {
-                'content': transcript,
-                'direction': 'inbound', 
-                'timestamp': '2025-01-01T12:00:00Z',
-                'channel': 'voice',
-                'language': 'english',
-                'metadata': {
-                    "call_id": call_id,
-                    "summary": summary,
-                    "structured_data": structured_data
-                }
-            },
+            'current_message': current_message,
             'channel': 'voice',
             
             # Optional fields with defaults

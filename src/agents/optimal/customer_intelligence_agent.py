@@ -151,25 +151,27 @@ class CustomerIntelligenceAgent:
             from ...core.crm_config import get_crm_config
             
             ghl_config = get_crm_config("ghl", "tennessee_standard")
-            ghl = GHLIntegration(ghl_config)
-            await ghl.authenticate()
             
-            ghl_contact_id = customer_profile.crm_contact_ids.get(CRMSystem.GOHIGHLEVEL)
-            if ghl_contact_id:
-                contact_data = await ghl.get_contact(ghl_contact_id)
-                if contact_data:
-                    # Update profile with GHL data
-                    customer_profile.email = contact_data.get("email") or customer_profile.email
-                    customer_profile.first_name = contact_data.get("firstName") or customer_profile.first_name
-                    customer_profile.last_name = contact_data.get("lastName") or customer_profile.last_name
-                    
-                    # Extract address information
-                    customer_profile.address1 = contact_data.get("address1")
-                    customer_profile.city = contact_data.get("city")
-                    customer_profile.state = contact_data.get("state")
-                    customer_profile.postal_code = contact_data.get("postalCode")
-                    
-                    logger.info(f"✅ Enriched from GHL: {customer_profile.get_display_name()}")
+            # Use async context manager to ensure proper cleanup
+            async with GHLIntegration(ghl_config) as ghl:
+                await ghl.authenticate()
+                
+                ghl_contact_id = customer_profile.crm_contact_ids.get(CRMSystem.GOHIGHLEVEL)
+                if ghl_contact_id:
+                    contact_data = await ghl.get_contact(ghl_contact_id)
+                    if contact_data:
+                        # Update profile with GHL data
+                        customer_profile.email = contact_data.get("email") or customer_profile.email
+                        customer_profile.first_name = contact_data.get("firstName") or customer_profile.first_name
+                        customer_profile.last_name = contact_data.get("lastName") or customer_profile.last_name
+                        
+                        # Extract address information
+                        customer_profile.address1 = contact_data.get("address1")
+                        customer_profile.city = contact_data.get("city")
+                        customer_profile.state = contact_data.get("state")
+                        customer_profile.postal_code = contact_data.get("postalCode")
+                        
+                        logger.info(f"✅ Enriched from GHL: {customer_profile.get_display_name()}")
             
         except Exception as e:
             logger.error(f"GHL enrichment failed: {e}")
@@ -211,10 +213,13 @@ class CustomerIntelligenceAgent:
                                                    detected_language: SupportedLanguage) -> Optional[CustomerProfile]:
         """Create customer profile from webhook data"""
         try:
+            # Extract GHL contact ID from webhook data - this is the actual CRM contact ID
+            ghl_contact_id = webhook_data.get("contact_id", customer_id)
+            
             # Extract all available data from webhook
             profile = CustomerProfile(
                 id=customer_id,
-                phone=webhook_data.get("phone", customer_id),
+                phone=webhook_data.get("phone_number", webhook_data.get("phone", customer_id)),
                 email=webhook_data.get("email"),
                 first_name=webhook_data.get("first_name"),
                 last_name=webhook_data.get("last_name"),
@@ -226,7 +231,7 @@ class CustomerIntelligenceAgent:
                 preferred_language=detected_language,
                 detected_language=detected_language,
                 primary_crm=CRMSystem.GOHIGHLEVEL,
-                crm_contact_ids={CRMSystem.GOHIGHLEVEL: customer_id},
+                crm_contact_ids={CRMSystem.GOHIGHLEVEL: ghl_contact_id},
                 industry=Industry.PLUMBING  # Default, should be enriched from settings
             )
             
@@ -235,12 +240,13 @@ class CustomerIntelligenceAgent:
         except Exception as e:
             logger.error(f"Failed to create customer from webhook: {e}")
             # Return basic profile even if save fails
+            ghl_contact_id = webhook_data.get("contact_id", customer_id)
             return CustomerProfile(
                 id=customer_id,
-                phone=webhook_data.get("phone", customer_id),
+                phone=webhook_data.get("phone_number", webhook_data.get("phone", customer_id)),
                 preferred_language=detected_language,
                 primary_crm=CRMSystem.GOHIGHLEVEL,
-                crm_contact_ids={CRMSystem.GOHIGHLEVEL: customer_id},
+                crm_contact_ids={CRMSystem.GOHIGHLEVEL: ghl_contact_id},
                 industry=Industry.PLUMBING
             )
     
