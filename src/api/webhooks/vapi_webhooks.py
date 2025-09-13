@@ -104,6 +104,10 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
         call_id = webhook_data.get("call", {}).get("id", webhook_data.get("call_id", "unknown"))
         message_type = message.get("type") if message else webhook_data.get("type")
         
+        # For end-of-call-report, call_id is nested differently
+        if message_type == "end-of-call-report":
+            call_id = message.get("call", {}).get("id") or webhook_data.get("call", {}).get("id", call_id)
+        
         logger.info(f"VAPI tool-calls webhook: {len(tool_calls)} calls for call {call_id}")
         logger.info(f"Webhook data keys: {list(webhook_data.keys())}")
         logger.info(f"Message keys: {list(message.keys()) if message else 'No message'}")
