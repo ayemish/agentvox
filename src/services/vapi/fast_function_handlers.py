@@ -16,9 +16,11 @@ logger = logging.getLogger(__name__)
 class FastVAPIFunctionHandler:
     """Fast function handlers optimized for real-time voice calls"""
     
-    def __init__(self):
+    def __init__(self, client_id: str = "tennessee_standard"):
+        self.client_id = client_id
         self._ghl_integration = None  # Lazy loaded
-        self.tagging_config = get_crm_tagging_config("tennessee_standard", "plumbing")
+        self._client_config = None  # Lazy loaded
+        self.tagging_config = get_crm_tagging_config(client_id, "plumbing")
         self.function_map = {
             "get_contact_info": self.handle_get_contact_info_fast,
             "create_lead": self.handle_create_lead_fast,
@@ -43,6 +45,14 @@ class FastVAPIFunctionHandler:
             await self._ghl_integration.close()
             self._ghl_integration = None
     
+    @property
+    def client_config(self):
+        """Lazy load client configuration"""
+        if not self._client_config:
+            from ...core.client_config import get_client_config
+            self._client_config = get_client_config(self.client_id)
+        return self._client_config
+    
     async def handle_function_call(self, function_name: str, parameters: Dict[str, Any], call_id: str) -> Dict[str, Any]:
         """Route function call to appropriate fast handler"""
         if function_name in self.function_map:
@@ -64,7 +74,7 @@ class FastVAPIFunctionHandler:
                 from ...integrations.ghl_integration import GHLIntegration
                 from ...core.crm_config import get_crm_config
                 
-                ghl_config = get_crm_config("ghl", "tennessee_standard")
+                ghl_config = get_crm_config("ghl", self.client_id)
                 self._ghl_integration = GHLIntegration(ghl_config)
                 
                 auth_success = await self._ghl_integration.authenticate()
@@ -432,13 +442,18 @@ class FastVAPIFunctionHandler:
                 if not auth_success:
                     return {"success": False, "error": "GHL authentication failed"}
             
-            # Get calendar ID from environment settings
-            from ...core.config import get_settings
-            settings = get_settings()
-            calendar_id = settings.ghl_calendar_id
+            # Get calendar ID from client configuration
+            calendar_id = self.client_config.ghl_calendar_id
             
-            logger.info(f"GHL Calendar ID from settings: {calendar_id}")
+            logger.info(f"GHL Calendar ID from client config: {calendar_id}")
             
+            if not calendar_id:
+                # Fallback to environment settings for MVP
+                from ...core.config import get_settings
+                settings = get_settings()
+                calendar_id = settings.ghl_calendar_id
+                logger.info(f"Using fallback calendar ID from settings: {calendar_id}")
+                
             if not calendar_id:
                 return {"success": False, "error": "GHL calendar ID not configured"}
             
@@ -538,10 +553,15 @@ class FastVAPIFunctionHandler:
                     if not auth_success:
                         return {"success": False, "error": "GHL authentication failed"}
                 
-                from ...core.config import get_settings
-                settings = get_settings()
-                calendar_id = settings.ghl_calendar_id
+                # Get calendar ID from client configuration
+                calendar_id = self.client_config.ghl_calendar_id
                 
+                if not calendar_id:
+                    # Fallback to environment settings for MVP
+                    from ...core.config import get_settings
+                    settings = get_settings()
+                    calendar_id = settings.ghl_calendar_id
+                    
                 if not calendar_id:
                     return {"success": False, "error": "GHL calendar ID not configured"}
                 

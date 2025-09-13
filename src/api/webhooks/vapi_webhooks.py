@@ -132,11 +132,25 @@ async def vapi_function_call(request: Request, background_tasks: BackgroundTasks
             # Return empty results array for non-function-call messages
             return {"results": []}
         
+        # Import client config resolution
+        from ...core.client_config import resolve_client_from_assistant_id
+        
+        # Extract client_id from VAPI assistant metadata
+        assistant_id = webhook_data.get("assistant", {}).get("id")
+        client_id = resolve_client_from_assistant_id(assistant_id)
+        
+        # Fallback to tennessee_standard for MVP
+        if not client_id:
+            logger.warning(f"No client mapping for assistant {assistant_id}, using default")
+            client_id = "tennessee_standard"
+            
+        logger.info(f"Processing webhook for client: {client_id}")
+        
         # Import fast function handlers for real-time voice calls
         from ...services.vapi.fast_function_handlers import FastVAPIFunctionHandler
         
         # Use context manager to ensure proper cleanup
-        async with FastVAPIFunctionHandler() as handler:
+        async with FastVAPIFunctionHandler(client_id=client_id) as handler:
             # Handle multiple tool calls (VAPI can send multiple)
             results = []
             for tool_call in tool_calls:
@@ -367,6 +381,20 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
     try:
         logger.info(f"Processing end-of-call-report for call {call_id}")
         
+        # Import client config resolution
+        from ...core.client_config import resolve_client_from_assistant_id
+        
+        # Extract client_id from VAPI assistant metadata
+        assistant_id = webhook_data.get("assistant", {}).get("id") or webhook_data.get("message", {}).get("assistant", {}).get("id")
+        client_id = resolve_client_from_assistant_id(assistant_id)
+        
+        # Fallback to tennessee_standard for MVP
+        if not client_id:
+            logger.warning(f"No client mapping for assistant {assistant_id}, using default")
+            client_id = "tennessee_standard"
+            
+        logger.info(f"Processing end-of-call report for client: {client_id}")
+        
         # Extract key data from the end-of-call-report 
         # Data can be at root level OR in message section - check both
         message = webhook_data.get("message", {})
@@ -467,6 +495,7 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
             'customer_id': f"phone_{phone_number.replace('+', '').replace('-', '')}" if phone_number else f"call_{call_id}",
             'current_message': current_message,
             'channel': 'voice',
+            'client_id': client_id,  # Pass client_id to agents
             
             # Optional fields with defaults
             'customer_profile': None,

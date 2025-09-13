@@ -29,21 +29,27 @@ class IntegrationOrchestratorAgent:
     6. Manage rate limiting across all services
     """
     
+    def __init__(self):
+        self._current_state = None
+    
     async def __call__(self, state: MultilingualAgentState) -> MultilingualAgentState:
         """Execute all external integrations and API calls"""
         try:
             logger.info(f"🔗 Integration Orchestrator processing for customer {state['customer_id']}")
+            
+            # Store current state for access by other methods
+            self._current_state = state
             
             # Execute all pending operations in parallel where possible
             tasks = []
             
             # 1. Execute CRM operations
             if state.get("crm_operations"):
-                tasks.append(self._execute_crm_operations(state["crm_operations"]))
+                tasks.append(self._execute_crm_operations(state["crm_operations"], state.get("client_id", "tennessee_standard")))
             
             # 2. Send responses
             if state.get("responses_to_send"):
-                tasks.append(self._send_responses(state["responses_to_send"], state["customer_id"]))
+                tasks.append(self._send_responses(state["responses_to_send"], state["customer_id"], state.get("client_id", "tennessee_standard")))
             
             # 3. Process voice call records (transcript + summary notes)
             current_message = state.get("current_message")
@@ -94,12 +100,16 @@ class IntegrationOrchestratorAgent:
             state["completed"] = True
             return state
     
-    async def _execute_crm_operations(self, operations: List[CRMOperation]) -> Dict[str, Any]:
+    async def _execute_crm_operations(self, operations: List[CRMOperation], client_id: str) -> Dict[str, Any]:
         """Execute all CRM operations"""
         results = {"successful": 0, "failed": 0, "errors": []}
         
         for operation in operations:
             try:
+                # Ensure client_id is in operation data
+                if not operation.data.get("client_id"):
+                    operation.data["client_id"] = client_id
+                
                 if operation.crm_system == CRMSystem.GOHIGHLEVEL:
                     success = await self._execute_ghl_operation(operation)
                 elif operation.crm_system == CRMSystem.BOULEVARD:
@@ -131,8 +141,11 @@ class IntegrationOrchestratorAgent:
             from ...integrations.ghl_integration import GHLIntegration
             from ...core.crm_config import get_crm_config
             
+            # Get client_id from operation data or default
+            client_id = operation.data.get("client_id", "tennessee_standard")
+            
             # Get GHL configuration
-            ghl_config = get_crm_config("ghl", "tennessee_standard")
+            ghl_config = get_crm_config("ghl", client_id)
             
             # Use async context manager to ensure proper cleanup
             async with GHLIntegration(ghl_config) as ghl:
@@ -204,12 +217,17 @@ class IntegrationOrchestratorAgent:
         
         return False
     
-    async def _send_responses(self, responses: List[MultilingualResponse], customer_id: str) -> Dict[str, Any]:
+    async def _send_responses(self, responses: List[MultilingualResponse], customer_id: str, client_id: str) -> Dict[str, Any]:
         """Send all queued responses"""
         results = {"sent": 0, "failed": 0, "errors": []}
         
         for response in responses:
             try:
+                # Ensure client_id is in response metadata
+                if not hasattr(response, 'metadata'):
+                    response.metadata = {}
+                response.metadata['client_id'] = client_id
+                
                 if response.channel == Channel.SMS:
                     success = await self._send_sms(response, customer_id)
                 elif response.channel == Channel.EMAIL:
@@ -258,8 +276,11 @@ class IntegrationOrchestratorAgent:
                 logger.error(f"Invalid customer_id '{customer_id}' - cannot send {channel} message")
                 return False
             
+            # Get client_id from response metadata or default
+            client_id = getattr(response, 'metadata', {}).get('client_id', 'tennessee_standard')
+            
             # Get GHL configuration
-            ghl_config = get_crm_config("ghl", "tennessee_standard")
+            ghl_config = get_crm_config("ghl", client_id)
             
             # Use async context manager to ensure proper cleanup
             async with GHLIntegration(ghl_config) as ghl:
@@ -494,7 +515,10 @@ FULL TRANSCRIPT:
             from ...integrations.ghl_integration import GHLIntegration
             from ...core.crm_config import get_crm_config
             
-            ghl_config = get_crm_config("ghl", "tennessee_standard")
+            # Get client_id from state or default
+            client_id = state.get("client_id", "tennessee_standard")
+            
+            ghl_config = get_crm_config("ghl", client_id)
             
             async with GHLIntegration(ghl_config) as ghl:
                 await ghl.authenticate()
@@ -592,7 +616,10 @@ Generate ONLY the SMS text (no quotes, no JSON):"""
             from ...integrations.ghl_integration import GHLIntegration
             from ...core.crm_config import get_crm_config
             
-            ghl_config = get_crm_config("ghl", "tennessee_standard")
+            # Get client_id from state or default
+            client_id = state.get("client_id", "tennessee_standard")
+            
+            ghl_config = get_crm_config("ghl", client_id)
             
             async with GHLIntegration(ghl_config) as ghl:
                 await ghl.authenticate()
