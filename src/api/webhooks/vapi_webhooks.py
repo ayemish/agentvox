@@ -442,18 +442,24 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
         from ...core.multilingual_state import MultilingualMessage, MessageDirection, Channel, SupportedLanguage
         from datetime import datetime
         
+        # Create metadata for MultilingualMessage
+        message_metadata = {
+            "call_id": call_id,
+            "summary": summary,
+            "structured_data": structured_data
+        }
+        logger.info(f"🔍 Creating MultilingualMessage with metadata: {message_metadata}")
+        
         current_message = MultilingualMessage(
             content=transcript,
             detected_language=SupportedLanguage.ENGLISH,
             direction=MessageDirection.INBOUND,
             timestamp=datetime.now(),
             channel=Channel.VOICE,
-            metadata={
-                "call_id": call_id,
-                "summary": summary,
-                "structured_data": structured_data
-            }
+            metadata=message_metadata
         )
+        
+        logger.info(f"🔍 MultilingualMessage created - metadata check: {current_message.metadata.get('call_id')}")
         
         # Create initial state for optimal flow with all required fields
         initial_state = MultilingualAgentState({
