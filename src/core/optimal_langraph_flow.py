@@ -153,13 +153,21 @@ class OptimalLangGraphFlow:
                 logger.warning(f"Empty message received from {customer_id}")
                 message_content = "[Customer sent an empty message]"
             
-            # Create multilingual message
-            current_message = MultilingualMessage(
-                content=message_content,
-                direction=MessageDirection.INBOUND,
-                channel=Channel(channel) if channel in [c.value for c in Channel] else Channel.SMS,
-                timestamp=datetime.now()
-            )
+            # Create multilingual message - preserve existing if passed in webhook_data
+            if "current_message" in webhook_data and isinstance(webhook_data["current_message"], MultilingualMessage):
+                # Use the existing MultilingualMessage with preserved metadata
+                current_message = webhook_data["current_message"]
+                logger.info(f"🔍 Using existing MultilingualMessage with metadata: {current_message.metadata}")
+            else:
+                # Create new message if not provided
+                current_message = MultilingualMessage(
+                    content=message_content,
+                    direction=MessageDirection.INBOUND,
+                    channel=Channel(channel) if channel in [c.value for c in Channel] else Channel.SMS,
+                    timestamp=datetime.now(),
+                    metadata=webhook_data.get("metadata", {})  # Preserve any metadata passed in webhook
+                )
+                logger.info(f"🔍 Created new MultilingualMessage with metadata: {current_message.metadata}")
             
             # Initialize state
             initial_state = MultilingualAgentState(

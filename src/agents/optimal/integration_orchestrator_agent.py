@@ -51,7 +51,9 @@ class IntegrationOrchestratorAgent:
             if current_message:
                 logger.info(f"📞 Message has metadata: {hasattr(current_message, 'metadata')}")
                 if hasattr(current_message, 'metadata'):
+                    logger.info(f"📞 Full metadata dict: {current_message.metadata}")
                     logger.info(f"📞 Metadata call_id: {current_message.metadata.get('call_id')}")
+                    logger.info(f"📞 Metadata keys: {list(current_message.metadata.keys())}")
             
             if (state.get("channel") == "voice" and 
                 current_message and 

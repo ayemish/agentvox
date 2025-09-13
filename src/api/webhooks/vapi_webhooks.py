@@ -497,7 +497,9 @@ async def process_end_of_call_report(call_id: str, webhook_data: Dict[str, Any])
             "phone_number": phone_number,
             "channel": "voice",
             "structured_data": structured_data,
-            "message": {"body": summary}  # Use summary as message body for processing
+            "message": {"body": summary},  # Use summary as message body for processing
+            "current_message": current_message,  # Pass the MultilingualMessage with preserved metadata
+            "metadata": message_metadata  # Also pass metadata separately as fallback
         }
         
         # Use GHL contact ID if available, otherwise fallback to phone-based ID
