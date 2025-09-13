@@ -33,10 +33,11 @@ class CustomerIntelligenceAgent:
             logger.info(f"👤 Customer Intelligence processing for {state['customer_id']}")
             
             customer_id = state["customer_id"]
+            client_id = state.get("client_id", "tennessee_standard")  # Get client_id from state
             detected_language = state.get("language_detection", {})
             
             # Step 1: Load customer from primary database
-            customer_profile = await self._load_unified_customer_profile(customer_id)
+            customer_profile = await self._load_unified_customer_profile(customer_id, client_id)
             
             # Step 2: Enrich from webhook data first (if available)
             webhook_data = state.get("webhook_data", {})
@@ -45,7 +46,8 @@ class CustomerIntelligenceAgent:
                 customer_profile = await self._create_customer_profile_from_webhook(
                     customer_id,
                     webhook_data,
-                    detected_language.get("detected_language", SupportedLanguage.ENGLISH)
+                    detected_language.get("detected_language", SupportedLanguage.ENGLISH),
+                    client_id
                 )
             elif customer_profile and webhook_data:
                 # Enrich existing profile with webhook data
@@ -53,12 +55,13 @@ class CustomerIntelligenceAgent:
             
             # Step 3: Enrich from CRM systems
             if customer_profile:
-                await self._enrich_from_crm_systems(customer_profile)
+                await self._enrich_from_crm_systems(customer_profile, client_id)
             else:
                 # Create basic profile if no webhook data
                 customer_profile = await self._create_customer_profile(
                     customer_id, 
-                    detected_language.get("detected_language", SupportedLanguage.ENGLISH)
+                    detected_language.get("detected_language", SupportedLanguage.ENGLISH),
+                    client_id
                 )
             
             # Step 3: Load industry service catalog
@@ -98,14 +101,20 @@ class CustomerIntelligenceAgent:
             state["next_agent"] = "response_generation"
             return state
     
-    async def _load_unified_customer_profile(self, customer_id: str) -> Optional[CustomerProfile]:
+    async def _load_unified_customer_profile(self, customer_id: str, client_id: str) -> Optional[CustomerProfile]:
         """Load customer from unified Supabase database"""
         try:
             from ...database.client_mvp import get_mvp_database
+            from ...core.client_config import get_client_config
+            
             db = await get_mvp_database()
             
+            # Get client configuration to determine industry
+            client_config = get_client_config(client_id)
+            industry_key = client_config.industry
+            
             # Try to find by GHL contact ID first
-            customer_record = await db.get_customer_by_phone("plumbing", customer_id.replace("+1", ""))
+            customer_record = await db.get_customer_by_phone(industry_key, customer_id.replace("+1", ""))
             
             if customer_record:
                 return CustomerProfile(
@@ -129,12 +138,12 @@ class CustomerIntelligenceAgent:
             logger.error(f"Failed to load customer profile: {e}")
             return None
     
-    async def _enrich_from_crm_systems(self, customer_profile: CustomerProfile):
+    async def _enrich_from_crm_systems(self, customer_profile: CustomerProfile, client_id: str):
         """Enrich customer data from all connected CRM systems"""
         
         # Enrich from GoHighLevel
         if CRMSystem.GOHIGHLEVEL in customer_profile.crm_contact_ids:
-            await self._enrich_from_ghl(customer_profile)
+            await self._enrich_from_ghl(customer_profile, client_id)
         
         # Enrich from Boulevard (for medical spas, beauty salons)
         if customer_profile.industry in [Industry.MEDICAL_SPAS, Industry.BEAUTY_SALONS]:
@@ -144,16 +153,16 @@ class CustomerIntelligenceAgent:
         if customer_profile.industry in [Industry.PLUMBING, Industry.HVAC, Industry.ROOFING]:
             await self._enrich_from_servicetitan(customer_profile)
     
-    async def _enrich_from_ghl(self, customer_profile: CustomerProfile):
+    async def _enrich_from_ghl(self, customer_profile: CustomerProfile, client_id: str):
         """Enrich from GoHighLevel CRM"""
         try:
             from ...integrations.ghl_integration import GHLIntegration
             from ...core.crm_config import get_crm_config
             
-            ghl_config = get_crm_config("ghl", "tennessee_standard")
+            ghl_config = get_crm_config("ghl", client_id)
             
             # Use async context manager to ensure proper cleanup
-            async with GHLIntegration(ghl_config) as ghl:
+            async with GHLIntegration(ghl_config, client_id) as ghl:
                 await ghl.authenticate()
                 
                 ghl_contact_id = customer_profile.crm_contact_ids.get(CRMSystem.GOHIGHLEVEL)
@@ -192,11 +201,13 @@ class CustomerIntelligenceAgent:
         # Will include: job history, technician preferences, equipment serviced, warranty info
         logger.info("🔄 ServiceTitan enrichment - not yet implemented")
     
-    async def _create_customer_profile(self, customer_id: str, detected_language: SupportedLanguage) -> CustomerProfile:
+    async def _create_customer_profile(self, customer_id: str, detected_language: SupportedLanguage, client_id: str) -> CustomerProfile:
         """Create new customer profile"""
         
-        # Determine industry from customer ID or context (basic heuristic)
-        industry = Industry.PLUMBING  # Default
+        # Get industry from client configuration
+        from ...core.client_config import get_client_config
+        client_config = get_client_config(client_id)
+        industry = Industry(client_config.industry)
         
         # Phone number as customer ID suggests it's a new contact
         return CustomerProfile(
@@ -210,9 +221,15 @@ class CustomerIntelligenceAgent:
     async def _create_customer_profile_from_webhook(self, 
                                                    customer_id: str, 
                                                    webhook_data: Dict[str, Any],
-                                                   detected_language: SupportedLanguage) -> Optional[CustomerProfile]:
+                                                   detected_language: SupportedLanguage,
+                                                   client_id: str) -> Optional[CustomerProfile]:
         """Create customer profile from webhook data"""
         try:
+            # Get industry from client configuration
+            from ...core.client_config import get_client_config
+            client_config = get_client_config(client_id)
+            industry = Industry(client_config.industry)
+            
             # Extract GHL contact ID from webhook data - this is the actual CRM contact ID
             ghl_contact_id = webhook_data.get("contact_id", customer_id)
             
@@ -232,7 +249,7 @@ class CustomerIntelligenceAgent:
                 detected_language=detected_language,
                 primary_crm=CRMSystem.GOHIGHLEVEL,
                 crm_contact_ids={CRMSystem.GOHIGHLEVEL: ghl_contact_id},
-                industry=Industry.PLUMBING  # Default, should be enriched from settings
+                industry=industry  # From client configuration
             )
             
             return profile
@@ -240,6 +257,13 @@ class CustomerIntelligenceAgent:
         except Exception as e:
             logger.error(f"Failed to create customer from webhook: {e}")
             # Return basic profile even if save fails
+            try:
+                from ...core.client_config import get_client_config
+                client_config = get_client_config(client_id)
+                industry = Industry(client_config.industry)
+            except:
+                industry = Industry.PLUMBING  # Final fallback
+                
             ghl_contact_id = webhook_data.get("contact_id", customer_id)
             return CustomerProfile(
                 id=customer_id,
@@ -247,7 +271,7 @@ class CustomerIntelligenceAgent:
                 preferred_language=detected_language,
                 primary_crm=CRMSystem.GOHIGHLEVEL,
                 crm_contact_ids={CRMSystem.GOHIGHLEVEL: ghl_contact_id},
-                industry=Industry.PLUMBING
+                industry=industry
             )
     
     def _enrich_profile_from_webhook(self, customer_profile: CustomerProfile, webhook_data: Dict[str, Any]) -> None:

@@ -3,6 +3,7 @@
 Voice Agent SaaS Platform - Main FastAPI Application
 MVP/POC for industry-specific voice agents
 """
+import utils.session
 import logging
 from contextlib import asynccontextmanager
 from typing import Dict, Any
@@ -16,8 +17,9 @@ from .core.config import get_settings
 from .core.industry_config import get_industry_config, list_available_industries
 from .core.crm_config import list_available_crms, get_crm_config, get_crm_for_industry_client
 from .core.langsmith_init import initialize_langsmith, get_langsmith_status
-from .agents.universal_voice_agent import UniversalVoiceAgent
-from .core.simple_graph import get_simple_voice_graph
+# Legacy imports removed - using optimal agents now
+# from .agents.universal_voice_agent import UniversalVoiceAgent  
+# from .core.simple_graph import get_simple_voice_graph
 from .services.vapi_template_generator import get_vapi_template_generator
 from .database.client_mvp import get_mvp_database, close_mvp_database
 from .api.webhooks import webhooks_router
@@ -156,15 +158,13 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
         industry = DEMO_CONFIG["current_industry"]
         client_id = DEMO_CONFIG["current_client"]
         
-        # Use simplified graph for MVP
-        graph = get_simple_voice_graph(industry, client_id)
-        
-        # Process the voice input
-        response = await process_voice_request_with_graph(
-            graph=graph,
+        # Route through optimal agents system
+        response = await process_voice_request_with_optimal_agents(
             customer_phone=customer_phone,
             transcript=transcript,
             call_data=call_data,
+            industry=industry,
+            client_id=client_id,
             background_tasks=background_tasks
         )
         
@@ -181,46 +181,87 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
         )
 
 
-async def process_voice_request_with_graph(
-    graph: Any,
+async def process_voice_request_with_optimal_agents(
     customer_phone: str,
     transcript: str,
     call_data: Dict[str, Any],
+    industry: str,
+    client_id: str,
     background_tasks: BackgroundTasks
 ) -> Dict[str, Any]:
-    """Process voice request through simplified graph"""
+    """Process voice request through optimal agents system"""
     
-    customer_id = customer_phone.replace("+", "").replace("-", "")  # Simple ID from phone
-    
-    # Process through simplified graph
-    response_data = await graph.process_request(
-        customer_id=customer_id,
-        phone_number=customer_phone,
-        channel="voice",
-        message=transcript,
-        additional_data={"call_data": call_data}
-    )
-    
-    # Extract message for VAPI
-    message = response_data.get("message", "Thank you for calling. How can I help you?")
-    
-    # Background task for logging
-    background_tasks.add_task(
-        log_interaction,
-        customer_phone=customer_phone,
-        transcript=transcript,
-        response=message,
-        industry=response_data.get("industry", "unknown")
-    )
-    
-    return {
-        "message": message,
-        "industry": response_data.get("industry"),
-        "agent": response_data.get("agent", "simple_graph"),
-        "intent": response_data.get("intent_detected"),
-        "urgency": response_data.get("urgency_level"),
-        "processed": True
-    }
+    try:
+        from .core.optimal_langraph_flow import get_optimal_langraph_flow
+        from .core.multilingual_state import MultilingualMessage, MessageDirection, Channel, SupportedLanguage
+        from datetime import datetime
+        
+        customer_id = customer_phone.replace("+", "").replace("-", "")  # Simple ID from phone
+        
+        # Create proper message object
+        current_message = MultilingualMessage(
+            content=transcript,
+            detected_language=SupportedLanguage.ENGLISH,
+            direction=MessageDirection.INBOUND,
+            timestamp=datetime.now(),
+            channel=Channel.VOICE,
+            metadata={"call_data": call_data}
+        )
+        
+        # Get optimal flow and process
+        flow = get_optimal_langraph_flow()
+        result = await flow.process_webhook({
+            "customer_id": customer_id,
+            "phone_number": customer_phone,
+            "channel": "voice",
+            "message": {"body": transcript},
+            "call_data": call_data,
+            "client_id": client_id,
+            "current_message": current_message
+        })
+        
+        # Extract response message
+        responses = result.get("responses_to_send", [])
+        message = "Thank you for calling. How can I help you?"
+        if responses and len(responses) > 0:
+            first_response = responses[0]
+            if hasattr(first_response, 'content'):
+                message = first_response.content
+            elif isinstance(first_response, dict):
+                message = first_response.get("content", message)
+        
+        # Background task for logging (if background_tasks provided)
+        if background_tasks:
+            background_tasks.add_task(
+                log_interaction,
+                customer_phone=customer_phone,
+                transcript=transcript,
+                response=message,
+                industry=industry
+            )
+        
+        return {
+            "message": message,
+            "industry": industry,
+            "agent": "optimal_agents",
+            "intent": result.get("intent_analysis", {}).get("primary_intent", "unknown"),
+            "urgency": result.get("intent_analysis", {}).get("urgency_level", "normal"),
+            "processed": True,
+            "client_id": client_id
+        }
+        
+    except Exception as e:
+        logger.error(f"Optimal agents processing failed: {e}")
+        # Fallback response
+        message = "Thank you for calling. We're experiencing technical difficulties but will be right with you."
+        
+        return {
+            "message": message,
+            "industry": industry,
+            "agent": "fallback",
+            "error": str(e),
+            "processed": False
+        }
 
 
 async def log_interaction(
@@ -454,42 +495,40 @@ async def test_agent_response(request: Dict[str, str]):
     
     message = request.get("message", "")
     industry = request.get("industry", DEMO_CONFIG["current_industry"])
+    client_id = request.get("client_id", DEMO_CONFIG["current_client"])
     
     if not message:
         raise HTTPException(status_code=400, detail="Message parameter required")
     
     try:
-        logger.info(f"Creating UniversalVoiceAgent for industry: {industry}")
-        # Create universal agent
-        agent = UniversalVoiceAgent(industry, f"demo_{industry.replace('_', '')}")
+        logger.info(f"Testing optimal agents for industry: {industry}")
         
-        # Create test state
-        state = {
-            "customer_id": "test_customer",
-            "phone_number": "+1234567890",
-            "channel": "voice",
-            "current_message": message,
-            "conversation_context": {}
-        }
+        # Use optimal agents system for testing
+        response = await process_voice_request_with_optimal_agents(
+            customer_phone="+1234567890",
+            transcript=message,
+            call_data={"test_mode": True},
+            industry=industry,
+            client_id=client_id,
+            background_tasks=None
+        )
         
-        logger.info(f"Processing message with agent: {message}")
-        # Process message
-        result = await agent.process(state)
-        
-        logger.info(f"Agent processing result: {result}")
-        response_data = result.get("response", {})
+        logger.info(f"Optimal agents test result: {response}")
         
         return {
             "input_message": message,
             "industry": industry,
-            "agent_response": response_data.get("message", "No response generated"),
-            "intent_detected": result.get("industry_context", {}).get("intent", "unknown"),
-            "urgency_level": result.get("industry_context", {}).get("urgency", "normal"),
-            "agent_type": response_data.get("agent", "universal_voice_agent"),
-            "test_mode": True
+            "client_id": client_id,
+            "agent_response": response.get("message", "No response generated"),
+            "intent_detected": response.get("intent", "unknown"),
+            "urgency_level": response.get("urgency", "normal"),
+            "agent_type": response.get("agent", "optimal_agents"),
+            "test_mode": True,
+            "processed": response.get("processed", False)
         }
         
     except Exception as e:
+        logger.error(f"Test agent failed: {e}")
         raise HTTPException(status_code=500, detail=f"Agent test failed: {str(e)}")
 
 

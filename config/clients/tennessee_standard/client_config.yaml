@@ -216,6 +216,10 @@ api_credentials:
   ghl:
     location_id: nzRSWNuVjRpYxyPoZYx6
     calendar_id: WXx2zpJfOCPuIolzdxZq
+    # PIT Token reference - actual token stored in environment variable
+    pit_token_env_var: GHL_PIT_TOKEN_TENNESSEE_STANDARD
+    # Alternative: direct token reference (for development only)
+    # pit_token: ${GHL_PIT_TOKEN_TENNESSEE_STANDARD}
 knowledge_base:
   faq_responses:
     pricing:

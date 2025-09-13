@@ -16,9 +16,10 @@ logger = logging.getLogger(__name__)
 class GHLIntegration(CRMIntegration):
     """GoHighLevel CRM integration implementation"""
     
-    def __init__(self, config: CRMConfig):
+    def __init__(self, config: CRMConfig, client_id: Optional[str] = None):
         self.config = config
         self.settings = get_settings()
+        self.client_id = client_id
         self.access_token: Optional[str] = None
         self.session: Optional[aiohttp.ClientSession] = None
         
@@ -33,12 +34,26 @@ class GHLIntegration(CRMIntegration):
     async def authenticate(self) -> bool:
         """Authenticate with GoHighLevel using PIT (Personal Integration Token)"""
         try:
-            if not self.settings.ghl_api_key:
+            # Get client-specific PIT token if client_id provided
+            pit_token = None
+            if self.client_id:
+                try:
+                    from ..core.client_config import get_client_config
+                    client_config = get_client_config(self.client_id)
+                    pit_token = client_config.get_ghl_pit_token()
+                except Exception as e:
+                    logger.warning(f"Failed to get client-specific GHL token: {e}")
+            
+            # Fallback to global settings
+            if not pit_token:
+                pit_token = self.settings.ghl_api_key
+                
+            if not pit_token:
                 logger.error("GHL PIT token not configured - authentication required")
                 return False
             
             # Set PIT token as access token
-            self.access_token = self.settings.ghl_api_key
+            self.access_token = pit_token
             
             # Test the authentication by making a simple API call
             session = await self._get_session()

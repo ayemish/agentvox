@@ -168,6 +168,42 @@ class ClientConfig:
         """Get LLM provider preference (openai, openrouter)"""
         return self.config.get("ai_configuration", {}).get("llm_provider", "openrouter")
     
+    # ===== API CREDENTIALS MANAGEMENT =====
+    
+    def get_ghl_pit_token(self) -> Optional[str]:
+        """Get GoHighLevel PIT token for this client"""
+        import os
+        
+        ghl_creds = self.config.get("api_credentials", {}).get("ghl", {})
+        
+        # Method 1: Environment variable reference
+        env_var_name = ghl_creds.get("pit_token_env_var")
+        if env_var_name:
+            token = os.getenv(env_var_name)
+            if token:
+                return token
+            else:
+                logger.warning(f"Environment variable {env_var_name} not found for client {self.client_id}")
+        
+        # Method 2: Direct token (fallback to global)
+        token = ghl_creds.get("pit_token") or os.getenv("GHL_PIT_TOKEN")
+        if token:
+            return token
+            
+        # Method 3: Fallback to global environment variable
+        return os.getenv("GHL_API_KEY") or os.getenv("GHL_PIT_TOKEN")
+    
+    def get_api_credentials(self, service: str) -> Dict[str, Any]:
+        """Get API credentials for a specific service"""
+        creds = self.config.get("api_credentials", {}).get(service, {})
+        
+        # For GHL, inject the actual PIT token
+        if service == "ghl":
+            creds = creds.copy()  # Don't modify original
+            creds["pit_token"] = self.get_ghl_pit_token()
+            
+        return creds
+    
     # ===== VOICE AGENT BEHAVIOR =====
     
     @property

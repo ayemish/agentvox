@@ -27,12 +27,8 @@ env/
 ENV/
 
 # Environment Variables
-.env
-.env.local
-.env.production
 
 # IDE
-.vscode/
 .idea/
 *.swp
 *.swo
@@ -87,3 +83,5 @@ config_local.py
 *~
 *.bak
 .cache/
+config.bat
+node_modules
