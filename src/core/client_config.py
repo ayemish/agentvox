@@ -150,6 +150,24 @@ class ClientConfig:
         template_data = templates.get(template_name, {})
         return template_data.get("template")
     
+    # ===== AI CONFIGURATION =====
+    
+    def get_ai_model_for_agent(self, agent_name: str) -> Optional[str]:
+        """Get AI model configuration for specific agent"""
+        return self.config.get("ai_configuration", {}).get("models", {}).get(agent_name)
+    
+    def get_ai_temperature_for_agent(self, agent_name: str) -> Optional[float]:
+        """Get temperature override for specific agent"""
+        return self.config.get("ai_configuration", {}).get("temperature_overrides", {}).get(agent_name)
+    
+    def get_ai_max_tokens_for_agent(self, agent_name: str) -> Optional[int]:
+        """Get max tokens override for specific agent"""
+        return self.config.get("ai_configuration", {}).get("max_tokens_overrides", {}).get(agent_name)
+    
+    def get_ai_provider(self) -> str:
+        """Get LLM provider preference (openai, openrouter)"""
+        return self.config.get("ai_configuration", {}).get("llm_provider", "openrouter")
+    
     # ===== VOICE AGENT BEHAVIOR =====
     
     @property

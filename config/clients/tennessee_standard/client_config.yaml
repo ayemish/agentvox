@@ -1,223 +1,316 @@
-# Tennessee Standard Plumbing - Client Configuration
-# Based on real company data from https://www.tnstandard.com/
-
 client_info:
-  name: "Tennessee Standard Plumbing"
-  business_name: "Tennessee Standard LLC"
-  phone: "(865) 352-9003"
-  website: "https://www.tnstandard.com/"
-  license_number: "CMC-A License #74841"
-  
-  # Company branding and messaging
-  tagline: "Knoxville's Most Trusted Plumbing Experts"
-  motto: "Do unto others as you would have them do unto you"
-  value_proposition: "We solve problems other plumbers walk away from"
-  
-  # Service area
+  name: Tennessee Standard Plumbing
+  business_name: Tennessee Standard LLC
+  phone: (865) 352-9003
+  website: https://www.tnstandard.com/
+  license_number: 'CMC-A License #74841'
+  tagline: Knoxville's Most Trusted Plumbing Experts
+  motto: Do unto others as you would have them do unto you
+  value_proposition: We solve problems other plumbers walk away from
   service_area:
-    primary: "Greater Knoxville Area"
+    primary: Greater Knoxville Area
     locations:
-      - city: "Knoxville"
-        state: "TN"
-        zip_codes: ["37912", "37934"]
-      - city: "Maryville" 
-        state: "TN"
-        zip_codes: ["37804"]
-      - city: "Oak Ridge"
-        state: "TN"
-        zip_codes: ["37830"]
-  
-  # Business hours
+    - city: Knoxville
+      state: TN
+      zip_codes:
+      - '37912'
+      - '37934'
+    - city: Maryville
+      state: TN
+      zip_codes:
+      - '37804'
+    - city: Oak Ridge
+      state: TN
+      zip_codes:
+      - '37830'
   business_hours:
-    monday: "7:30 AM - 5:00 PM"
-    tuesday: "7:30 AM - 5:00 PM"
-    wednesday: "7:30 AM - 5:00 PM"
-    thursday: "7:30 AM - 5:00 PM"
-    friday: "7:30 AM - 5:00 PM"
-    saturday: "Emergency Only"
-    sunday: "Emergency Only"
-    timezone: "America/New_York"
-  
-  # Physical locations
+    monday: 7:30 AM - 5:00 PM
+    tuesday: 7:30 AM - 5:00 PM
+    wednesday: 7:30 AM - 5:00 PM
+    thursday: 7:30 AM - 5:00 PM
+    friday: 7:30 AM - 5:00 PM
+    saturday: Emergency Only
+    sunday: Emergency Only
+    timezone: America/New_York
   locations:
-    - name: "Central Avenue Pike"
-      address: "6634 Central Avenue Pike #108, Knoxville, TN 37912"
-      type: "primary"
-    - name: "Kingston Pike"
-      address: "10805 Kingston Pike #120, Knoxville, TN 37934"
-      type: "branch"
-    - name: "Maryville Office"
-      address: "392 High St., Maryville, TN 37804"
-      type: "branch"
-    - name: "Oak Ridge Office"
-      address: "136 S. Illinois Ave Suite 210 C, Oak Ridge, TN 37830"
-      type: "branch"
-
-# Service offerings
+  - name: Central Avenue Pike
+    address: '6634 Central Avenue Pike #108, Knoxville, TN 37912'
+    type: primary
+  - name: Kingston Pike
+    address: '10805 Kingston Pike #120, Knoxville, TN 37934'
+    type: branch
+  - name: Maryville Office
+    address: 392 High St., Maryville, TN 37804
+    type: branch
+  - name: Oak Ridge Office
+    address: 136 S. Illinois Ave Suite 210 C, Oak Ridge, TN 37830
+    type: branch
+  client_id: tennessee_standard
 services:
   categories:
-    - name: "Emergency Plumbing"
-      priority: "critical"
-      availability: "24/7"
-      response_time: "Within 2 hours"
-      
-    - name: "Drain Services"
-      subcategories:
-        - "Drain Cleaning"
-        - "Drain Repair"
-        - "Sewer Lines"
-      
-    - name: "Water Systems"
-      subcategories:
-        - "Water Heaters"
-        - "Tankless Water Heaters"
-        - "Water Lines"
-        - "Water Treatment"
-        
-    - name: "Plumbing Repairs"
-      subcategories:
-        - "Leak Detection"
-        - "Leak Repair"
-        - "Pipe Repair"
-        - "Toilet Repair"
-        
-    - name: "Installation Services"
-      subcategories:
-        - "Sump Pumps"
-        - "Backflow Prevention"
-        - "Gas Piping"
-        
-    - name: "Commercial Plumbing"
-      target: "businesses"
-      specialties:
-        - "Health code compliance"
-        - "Restaurant plumbing"
-        - "Office building maintenance"
-
-# Customer service standards
+  - name: Emergency Plumbing
+    priority: critical
+    availability: 24/7
+    response_time: Within 2 hours
+  - name: Drain Services
+    subcategories:
+    - Drain Cleaning
+    - Drain Repair
+    - Sewer Lines
+  - name: Water Systems
+    subcategories:
+    - Water Heaters
+    - Tankless Water Heaters
+    - Water Lines
+    - Water Treatment
+  - name: Plumbing Repairs
+    subcategories:
+    - Leak Detection
+    - Leak Repair
+    - Pipe Repair
+    - Toilet Repair
+  - name: Installation Services
+    subcategories:
+    - Sump Pumps
+    - Backflow Prevention
+    - Gas Piping
+  - name: Commercial Plumbing
+    target: businesses
+    specialties:
+    - Health code compliance
+    - Restaurant plumbing
+    - Office building maintenance
 customer_service:
   service_process:
     step1:
-      name: "Connect With Us"
-      description: "Friendly local dispatchers book appointments at convenient times"
-      
+      name: Connect With Us
+      description: Friendly local dispatchers book appointments at convenient times
     step2:
-      name: "Licensed Plumber On The Way"
-      description: "30-minute heads-up text with technician photo"
-      
+      name: Licensed Plumber On The Way
+      description: 30-minute heads-up text with technician photo
     step3:
-      name: "Get Multiple Options"
-      description: "Full evaluation with multiple pricing options for different budgets"
-      
+      name: Get Multiple Options
+      description: Full evaluation with multiple pricing options for different budgets
     step4:
-      name: "Peace Of Mind"
-      description: "Problem solving and restoration of customer peace of mind"
-  
-  # Key differentiators
+      name: Peace Of Mind
+      description: Problem solving and restoration of customer peace of mind
   differentiators:
-    - "5.0 Google rating with 1,000+ reviews"
-    - "State-of-the-art tools and equipment"
-    - "Licensed, trained professionals"
-    - "We solve problems other plumbers walk away from"
-    - "Extra mile customer service"
-    - "Multiple pricing options on every call"
-    - "Same day service available"
-    - "Navien Service Specialist certified"
-    - "BBB A+ accredited"
-    - "Top Workplace 2024 award winner"
-
-# Financing and payment options
+  - 5.0 Google rating with 1,000+ reviews
+  - State-of-the-art tools and equipment
+  - Licensed, trained professionals
+  - We solve problems other plumbers walk away from
+  - Extra mile customer service
+  - Multiple pricing options on every call
+  - Same day service available
+  - Navien Service Specialist certified
+  - BBB A+ accredited
+  - Top Workplace 2024 award winner
 payment_options:
   financing:
-    - "12 Months Same-as-Cash"
-    - "5 Year Plans"
-    - "10 Year Plans" 
-    - "No Late Fees"
-    - "No Payments - First 60 Days"
-    - "Soft Credit Pull"
-    - "Approval in Minutes"
-  
+  - 12 Months Same-as-Cash
+  - 5 Year Plans
+  - 10 Year Plans
+  - No Late Fees
+  - No Payments - First 60 Days
+  - Soft Credit Pull
+  - Approval in Minutes
   accepted_payments:
-    - "Cash"
-    - "Check"
-    - "Credit Cards"
-    - "Financing"
-
-# Voice agent specific configurations
+  - Cash
+  - Check
+  - Credit Cards
+  - Financing
 voice_agent:
   personality:
-    tone: "professional_friendly"
-    approach: "solution_focused"
-    values: ["customer_first", "honesty", "reliability"]
-    
-  # Emergency handling
+    tone: professional_friendly
+    approach: solution_focused
+    values:
+    - customer_first
+    - honesty
+    - reliability
   emergency_protocols:
-    keywords: ["emergency", "flooding", "burst pipe", "no water", "leak", "overflow"]
-    response_time: "immediate_dispatch"
-    priority: "critical"
-    message: "This sounds like a plumbing emergency. I'm dispatching our emergency technician immediately."
-    
-  # Appointment scheduling
+    keywords:
+    - emergency
+    - flooding
+    - burst pipe
+    - no water
+    - leak
+    - overflow
+    response_time: immediate_dispatch
+    priority: critical
+    message: This sounds like a plumbing emergency. I'm dispatching our emergency
+      technician immediately.
   scheduling:
     availability_check: true
     same_day_available: true
     preferred_windows:
-      - "8:00 AM - 12:00 PM"
-      - "12:00 PM - 5:00 PM"
-      - "Emergency (24/7)"
-    
-  # Qualification questions
+    - 8:00 AM - 12:00 PM
+    - 12:00 PM - 5:00 PM
+    - Emergency (24/7)
   qualification_process:
     initial_questions:
-      - "What type of plumbing issue are you experiencing?"
-      - "Is water currently running or leaking anywhere?"
-      - "How long has this been happening?"
-      - "Have you tried turning off any water valves?"
-      
+    - What type of plumbing issue are you experiencing?
+    - Is water currently running or leaking anywhere?
+    - How long has this been happening?
+    - Have you tried turning off any water valves?
     service_specific:
       drain_issues:
-        - "Which drains are affected?"
-        - "Is water backing up or draining slowly?"
-        - "Any unusual odors?"
-        
+      - Which drains are affected?
+      - Is water backing up or draining slowly?
+      - Any unusual odors?
       water_heater:
-        - "Do you have any hot water at all?"
-        - "How old is your current water heater?"
-        - "Any unusual noises or leaks around the unit?"
-        
+      - Do you have any hot water at all?
+      - How old is your current water heater?
+      - Any unusual noises or leaks around the unit?
       leaks:
-        - "Where exactly is the leak located?"
-        - "How much water is leaking?"
-        - "Can you see where the water is coming from?"
-
-# Integration settings
+      - Where exactly is the leak located?
+      - How much water is leaking?
+      - Can you see where the water is coming from?
 integrations:
-  crm: "ghl"  # GoHighLevel
+  crm: ghl
   payment_processing: true
   scheduling_system: true
   review_management: true
-  
-# Compliance and certifications
 certifications:
-  - "CMC-A Licensed Contractor"
-  - "Navien Service Specialist"
-  - "BBB A+ Accredited Business"
-  - "HomeAdvisor Top Rated"
-  - "Knoxville Chamber Investor Member"
-  - "PHCC Member"
-
-# Marketing and reviews
+- CMC-A Licensed Contractor
+- Navien Service Specialist
+- BBB A+ Accredited Business
+- HomeAdvisor Top Rated
+- Knoxville Chamber Investor Member
+- PHCC Member
+ai_configuration:
+  llm_provider: openrouter  # openai, openrouter
+  models:
+    language_intelligence: openai/gpt-4o  # Best model for language detection
+    customer_intelligence: openai/gpt-4o-mini  # Fast for customer lookups
+    appointment_intelligence: openai/gpt-4o-mini  # Fast for scheduling
+    data_operations: openai/gpt-4o-mini  # Fast for CRM operations
+    response_generation: openai/gpt-4o  # Good quality for customer responses
+    integration_orchestrator: openai/gpt-4o-mini  # Fast for API calls
+  temperature_overrides:
+    language_intelligence: 0.1  # Very precise for language detection
+    customer_intelligence: 0.2  # Precise for data operations
+    appointment_intelligence: 0.3  # Balanced for scheduling decisions
+    data_operations: 0.2  # Precise for CRM operations
+    response_generation: 0.7  # More creative for customer responses
+    integration_orchestrator: 0.3  # Balanced for SMS generation
+  max_tokens_overrides:
+    response_generation: 200  # Keep responses concise
+    integration_orchestrator: 160  # SMS length limit
 marketing:
   review_platforms:
-    - platform: "Google"
-      rating: 5.0
-      count: "1000+"
-    - platform: "HomeAdvisor"
-      status: "Top Rated"
-    - platform: "BBB"
-      rating: "A+"
-      
+  - platform: Google
+    rating: 5.0
+    count: 1000+
+  - platform: HomeAdvisor
+    status: Top Rated
+  - platform: BBB
+    rating: A+
   social_proof:
-    - "5-Star Rated by Thousands of Happy Homeowners"
-    - "Top Work Places 2024"
-    - "Serving Greater Knoxville Area"
+  - 5-Star Rated by Thousands of Happy Homeowners
+  - Top Work Places 2024
+  - Serving Greater Knoxville Area
+vapi_integration:
+  assistant_id: 2e284d87-0f96-48a2-ba5e-c09a13ab9354
+  backup_assistant_id: null
+api_credentials:
+  ghl:
+    location_id: nzRSWNuVjRpYxyPoZYx6
+    calendar_id: WXx2zpJfOCPuIolzdxZq
+knowledge_base:
+  faq_responses:
+    pricing:
+      triggers:
+      - cost
+      - price
+      - how much
+      - estimate
+      - quote
+      response: Our diagnostic fee is $89, which goes toward any repair work. Final
+        pricing depends on the specific issue, but we always provide multiple options
+        to fit different budgets. No surprises!
+    business_hours:
+      triggers:
+      - hours
+      - open
+      - closed
+      - when
+      - time
+      response: We're open Monday through Friday 7:30 AM to 5:00 PM. We also offer
+        24/7 emergency service for urgent plumbing issues like flooding or burst pipes.
+    service_area:
+      triggers:
+      - service area
+      - do you come to
+      - cover
+      - travel
+      response: We serve the Greater Knoxville area including Knoxville, Maryville,
+        and Oak Ridge. What's your zip code? I can confirm we service your specific
+        area.
+  services_expertise:
+    drain_cleaning:
+      description: Professional drain cleaning using state-of-the-art equipment including
+        camera inspection
+      common_signs:
+      - slow drains
+      - clogs
+      - bad odors
+      - gurgling sounds
+      - water backing up
+      typical_duration: 1-2 hours depending on severity
+      price_range: $150-$350
+      prevention_advice: Avoid grease, hair, and foreign objects down drains. Consider
+        annual maintenance.
+    water_heater_service:
+      description: Complete water heater services - repair, replacement, and maintenance
+      brands_serviced:
+      - Rheem
+      - Bradford White
+      - AO Smith
+      - Navien
+      - most major brands
+      typical_lifespan: 8-12 years for tank units, 15-20 years for tankless
+      common_issues:
+      - no hot water
+      - lukewarm water
+      - rusty water
+      - loud noises
+      - leaking
+communication_templates:
+  sms_templates:
+    appointment_confirmation:
+      template: Hi {name}! Appt confirmed {date} at {time} for {service} at {address}.
+        Questions? (865) 352-9003 -TN Standard
+      max_length: 160
+    appointment_reminder:
+      template: 'Reminder: TN Standard plumber arriving {time} today for {service}.
+        Questions? (865) 352-9003'
+      max_length: 160
+business_operations:
+  business_hours: {}
+  service_areas:
+    primary: Greater Knoxville Area
+    cities:
+    - Knoxville
+    - Maryville
+    - Oak Ridge
+    zip_codes:
+    - '37912'
+    - '37934'
+    - '37804'
+    - '37830'
+  pricing:
+    diagnostic_fee: 89
+    emergency_multiplier: 1.5
+    service_ranges:
+      drain_cleaning:
+        min: 150
+        max: 350
+      toilet_repair:
+        min: 125
+        max: 275
+      water_heater_repair:
+        min: 200
+        max: 800
+      leak_repair:
+        min: 175
+        max: 450

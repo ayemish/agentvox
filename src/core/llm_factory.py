@@ -28,6 +28,7 @@ class LLMFactory:
         agent_name: str,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        client_id: Optional[str] = None,
         **kwargs
     ) -> BaseChatModel:
         """
@@ -37,32 +38,56 @@ class LLMFactory:
             agent_name: Name of the agent (master_orchestrator, communication_agent, etc.)
             temperature: Override default temperature
             max_tokens: Override default max tokens
+            client_id: Client ID for client-specific AI configuration
             **kwargs: Additional model parameters
         """
-        # Get model for this agent
-        model_name = self._get_model_for_agent(agent_name)
+        # Get client-specific configuration if available
+        client_config = None
+        if client_id:
+            try:
+                from .client_config import get_client_config
+                client_config = get_client_config(client_id)
+            except Exception as e:
+                logger.warning(f"Failed to load client config for {client_id}: {e}")
+        
+        # Get model for this agent (client-specific or global)
+        model_name = self._get_model_for_agent(agent_name, client_config)
+        
+        # Apply client-specific overrides if available
+        if client_config:
+            if temperature is None:
+                temperature = client_config.get_ai_temperature_for_agent(agent_name)
+            if max_tokens is None:
+                max_tokens = client_config.get_ai_max_tokens_for_agent(agent_name)
         
         # Create cache key
-        cache_key = f"{agent_name}_{model_name}_{temperature}_{max_tokens}"
+        cache_key = f"{client_id or 'default'}_{agent_name}_{model_name}_{temperature}_{max_tokens}"
         
         # Return cached instance if available
         if cache_key in self._model_cache:
             return self._model_cache[cache_key]
         
         # Create new LLM instance
-        llm = self._create_llm(model_name, temperature, max_tokens, **kwargs)
+        llm = self._create_llm(model_name, temperature, max_tokens, client_config, **kwargs)
         
         # Cache the instance
         self._model_cache[cache_key] = llm
         
-        logger.info(f"Created LLM for {agent_name}: {model_name}")
+        logger.info(f"Created LLM for {agent_name} (client: {client_id or 'default'}): {model_name}")
         return llm
     
-    def _get_model_for_agent(self, agent_name: str) -> str:
+    def _get_model_for_agent(self, agent_name: str, client_config=None) -> str:
         """Get the configured model for a specific agent"""
+        # First check client-specific configuration
+        if client_config:
+            client_model = client_config.get_ai_model_for_agent(agent_name)
+            if client_model:
+                logger.info(f"Using client-specific model for {agent_name}: {client_model}")
+                return client_model
+        
         if not self.settings.use_different_models_per_agent:
             # Use single default model
-            return self._get_default_model()
+            return self._get_default_model(client_config)
         
         # Map agent names to model config fields
         model_map = {
@@ -84,11 +109,18 @@ class LLMFactory:
         }
         
         # Get model for this agent, fallback to default
-        return model_map.get(agent_name, self._get_default_model())
+        return model_map.get(agent_name, self._get_default_model(client_config))
     
-    def _get_default_model(self) -> str:
+    def _get_default_model(self, client_config=None) -> str:
         """Get the default model to use"""
-        if self.settings.llm_provider == "openrouter":
+        # Check if client specifies a provider preference
+        provider = self.settings.llm_provider
+        if client_config:
+            client_provider = client_config.get_ai_provider()
+            if client_provider:
+                provider = client_provider
+        
+        if provider == "openrouter":
             return "openai/gpt-4o-mini"  # Good default for OpenRouter
         else:
             return self.settings.openai_model
@@ -98,6 +130,7 @@ class LLMFactory:
         model_name: str,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        client_config=None,
         **kwargs
     ) -> BaseChatModel:
         """Create LLM instance based on provider and model"""
@@ -112,7 +145,14 @@ class LLMFactory:
         if max_tokens:
             params["max_tokens"] = max_tokens
         
-        if self.settings.llm_provider == "openrouter":
+        # Determine provider from client config or settings
+        provider = self.settings.llm_provider
+        if client_config:
+            client_provider = client_config.get_ai_provider()
+            if client_provider:
+                provider = client_provider
+        
+        if provider == "openrouter":
             return self._create_openrouter_llm(params)
         else:
             return self._create_openai_llm(params)
@@ -216,8 +256,9 @@ def get_llm_for_agent(
     agent_name: str,
     temperature: Optional[float] = None,
     max_tokens: Optional[int] = None,
+    client_id: Optional[str] = None,
     **kwargs
 ) -> BaseChatModel:
     """Convenience function to get LLM for specific agent"""
     factory = get_llm_factory()
-    return factory.get_llm_for_agent(agent_name, temperature, max_tokens, **kwargs)
+    return factory.get_llm_for_agent(agent_name, temperature, max_tokens, client_id, **kwargs)

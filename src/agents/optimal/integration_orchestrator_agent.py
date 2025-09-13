@@ -577,38 +577,59 @@ FULL TRANSCRIPT:
             
             # Generate intelligent follow-up message based on call outcome
             from ...core.llm_factory import get_llm_for_agent
-            llm = get_llm_for_agent("integration_orchestrator", temperature=0.3)
+            client_id = state.get("client_id", "tennessee_standard")
+            llm = get_llm_for_agent("integration_orchestrator", temperature=0.3, client_id=client_id)
             
-            # Build context for AI SMS generation
-            sms_prompt = f"""Create a professional follow-up SMS for TN Standard plumbing service after this call:
+            # Get client-specific business info for personalized SMS
+            from ...core.client_config import get_client_config
+            client_config = get_client_config(client_id)
+            business_name = client_config.business_name
+            business_phone = client_config.phone
+            
+            # Build context for AI SMS generation with stricter limits
+            sms_prompt = f"""Generate a follow-up SMS for {business_name} after this plumbing call.
+
+STRICT REQUIREMENTS:
+- MAXIMUM 155 characters (SMS must fit in single message)
+- Count every character including spaces
+- Professional but concise
+- Include next steps based on call outcome
 
 Customer: {customer_name}
-Service Request: {service_request.get('problem_description', 'General inquiry')}
-Call Summary: {summary[:150]}...
+Service: {service_request.get('problem_description', 'Plumbing service')}
+Summary: {summary[:100]}
 
-Appointment Details:
-- Scheduled: {appointment_info.get('scheduled_date', 'Not scheduled')} at {appointment_info.get('scheduled_time', '')}
-- Address: {structured_data.get('property', {}).get('address', 'Address confirmed')}
+Appointment Status:
+{f"✓ Scheduled {appointment_info.get('scheduled_date', '')} at {appointment_info.get('scheduled_time', '')}" if appointment_info.get('scheduled_date') else "⏳ Follow-up needed"}
 
-SMS Requirements:
-1. Keep under 160 characters
-2. Thank them for calling TN Standard  
-3. Include SPECIFIC next steps based on call outcome
-4. If appointment scheduled: confirm date/time
-5. If info needed: ask for specific details
-6. Professional but friendly tone
-7. Include contact info if needed
+EXAMPLES (all under 155 chars):
+- "Hi {customer_name}! Thanks for calling {business_name}. Your drain repair is scheduled Mon 2pm. Questions? {business_phone}"
+- "Hi {customer_name}! We'll send estimate for water heater replacement by email today. Call {business_phone} with questions."
+- "Hi {customer_name}! Emergency leak repair completed! Invoice emailed. Thanks for choosing {business_name}!"
 
-Generate ONLY the SMS text (no quotes, no JSON):"""
+Generate ONE SMS message under 155 characters:"""
 
-            # Generate SMS using AI
+            # Generate SMS using AI with client-specific model/temperature
             from langchain_core.messages import HumanMessage
             response = await llm.ainvoke([HumanMessage(content=sms_prompt)])
             sms_message = response.content.strip().replace('"', '').replace("'", "")
             
-            # Ensure message is under 160 characters
-            if len(sms_message) > 160:
-                sms_message = sms_message[:157] + "..."
+            # Clean up any extra formatting
+            sms_message = sms_message.replace('\n', ' ').replace('  ', ' ').strip()
+            
+            # Validate length and provide fallback
+            if len(sms_message) > 155:
+                # Fallback to simple template if AI generated too long
+                logger.warning(f"AI generated SMS too long ({len(sms_message)} chars): {sms_message}")
+                
+                if appointment_info.get('scheduled_date'):
+                    sms_message = f"Hi {customer_name}! {business_name} appt confirmed {appointment_info.get('scheduled_date')} {appointment_info.get('scheduled_time', '')}. Questions? {business_phone}"
+                else:
+                    sms_message = f"Hi {customer_name}! Thanks for calling {business_name}. We'll follow up soon. Questions? {business_phone}"
+                
+                # Final safety check
+                if len(sms_message) > 155:
+                    sms_message = sms_message[:152] + "..."
             
             logger.info(f"Generated SMS: {sms_message}")
             
