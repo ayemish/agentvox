@@ -3,7 +3,6 @@
 Voice Agent SaaS Platform - Main FastAPI Application
 MVP/POC for industry-specific voice agents
 """
-import utils.session
 import logging
 from contextlib import asynccontextmanager
 from typing import Dict, Any
